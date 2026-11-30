@@ -1,8 +1,15 @@
 from qdrant_client import models
 from app.vector_db.vector_store import get_vector_store
-from app.services.llm_services import generate_answer
-from app.memory.chat_memory import get_chat_history, save_chat_message
-
+from app.services.llm_services import (
+    generate_answer,
+    detect_lead_intent
+)
+from app.memory.chat_memory import (
+    get_chat_history,
+    save_chat_message,
+    get_lead_capture_status,
+    mark_lead_form_shown
+)
 # Minimum similarity score for retrieved chunks.
 # We will calibrate this value using actual retrieval tests.
 
@@ -126,26 +133,41 @@ Content:
 
     return "\n\n".join(relevant_chunks)
 
-
-
 def generate_rag_answer(question: str, session_id: str):
+
+    # 1. Get previous conversation
     history = get_chat_history(session_id)
 
+    # 2. Retrieve relevant company information
     context = retrieve_context(question)
 
-    # Always allow the LLM to generate an answer.
-    # It can use company context when available and general
-    # knowledge when appropriate.
+    # 3. Generate Nova's response
     answer = generate_answer(
         question,
         context,
         history
     )
 
+    # 4. Check whether the lead form was already shown
+    lead_status = get_lead_capture_status(session_id)
+
+    show_lead_form = False
+
+    # 5. Detect buying interest only if the form has not appeared
+    if lead_status == "not_shown":
+        is_potential_lead = detect_lead_intent(
+            question,
+            history
+        )
+
+        if is_potential_lead:
+            show_lead_form = True
+            mark_lead_form_shown(session_id)
+
+    # 6. Save the conversation
     save_chat_message(session_id, question, answer)
 
-    return answer
-
-
-
-
+    return {
+        "answer": answer,
+        "show_lead_form": show_lead_form
+    }

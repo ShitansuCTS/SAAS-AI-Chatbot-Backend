@@ -4,9 +4,9 @@ import os
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from app.services.document_ingestion import extract_document_text
 import requests
-from app.models.chat_models import ChatRequest, ChatResponse, WebsiteIngestionRequest, AdminLoginRequest
+from app.models.chat_models import ChatRequest, ChatResponse, WebsiteIngestionRequest, AdminLoginRequest, LeadSubmissionRequest
 from app.services.rag_service import generate_rag_answer
-from app.memory.chat_memory import initialize_chat_table, initialize_leads_table
+from app.memory.chat_memory import initialize_chat_table, initialize_leads_table, save_lead
 from app.services.website_ingestion import crawl_website, normalize_url
 from app.vector_db.vector_store import store_document
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,48 +45,73 @@ def admin_login(request: AdminLoginRequest):
         raise HTTPException(status_code=401, detail="Invalid admin password")
     return {"message": "Login successful", "is_admin": True}
 
-
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
-        answer = generate_rag_answer(request.question, request.session_id)
-        return ChatResponse(answer=answer, session_id=request.session_id)
+        result = generate_rag_answer(request.question, request.session_id)
+
+        return ChatResponse(
+            answer=result["answer"],
+            session_id=request.session_id,
+            show_lead_form=result["show_lead_form"]
+        )
+
     except HTTPException:
         raise
     except Exception as error:
         logger.exception("Chat request failed")
         raise HTTPException(
             status_code=500,
-            detail="Unable to generate a chat response. Please try again.",
+            detail="Unable to generate a chat response. Please try again."
         ) from error
+
     
-@app.post("/api/ingest-website")
-def ingest_website(request: WebsiteIngestionRequest):
+
+@app.post("/api/leads")
+def submit_lead(request: LeadSubmissionRequest):
     try:
-        pages_content = crawl_website(
-            normalize_url(str(request.url)),
-            request.max_pages
+        # Require at least one contact method
+        if not request.email and not request.phone:
+            raise HTTPException(
+                status_code=400,
+                detail="Please provide an email address or phone number."
+            )
+
+        if not request.consent:
+            raise HTTPException(
+                status_code=400,
+                detail="Consent is required to submit your enquiry."
+            )
+
+        lead_id = save_lead(
+            session_id=request.session_id,
+            name=request.name,
+            email=request.email,
+            phone=request.phone,
+            consent=request.consent
         )
 
-        total_chunks = 0
-
-        for page in pages_content:
-            total_chunks += store_document(page)
-
-        
         return {
-            "message": "Website ingestion completed successfully!",
-            "total_pages": len(pages_content),
-            "total_chunks_stored": total_chunks,
-            "pages": pages_content
+            "message": "Your enquiry has been submitted successfully.",
+            "lead_id": lead_id
         }
 
+    except HTTPException:
+        raise
 
-    except requests.RequestException as error:
+    except ValueError as error:
         raise HTTPException(
-            status_code=502,
-            detail=f"Unable to fetch website: {str(error)}"
-        )
+            status_code=400,
+            detail=str(error)
+        ) from error
+
+    except Exception as error:
+        logger.exception("Lead submission failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to submit your enquiry. Please try again."
+        ) from error
+
         
 @app.post("/api/upload-document")
 async def upload_document(file: UploadFile = File(...)):

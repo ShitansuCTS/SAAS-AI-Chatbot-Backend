@@ -89,17 +89,21 @@ def initialize_leads_table():
         with connection.cursor() as cursor:
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS leads (
-                    id BIGSERIAL PRIMARY KEY,
-                    session_id VARCHAR(255) NOT NULL,
-                    name VARCHAR(255) NOT NULL,
-                    email VARCHAR(255),
-                    phone VARCHAR(50),
-                    company_name VARCHAR(255),
-                    service_required VARCHAR(255),
-                    requirements TEXT,
-                    status VARCHAR(50) NOT NULL DEFAULT 'new',
-                    consent BOOLEAN NOT NULL DEFAULT FALSE,
-                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                   id BIGSERIAL PRIMARY KEY,
+                   session_id VARCHAR(255) NOT NULL,
+                   name VARCHAR(255) NOT NULL,
+                   email VARCHAR(255),
+                   phone VARCHAR(50),
+                   status VARCHAR(50) NOT NULL DEFAULT 'new',
+                   consent BOOLEAN NOT NULL DEFAULT FALSE,
+                   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+               );
+       """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS lead_capture_state (
+                    session_id VARCHAR(255) PRIMARY KEY,
+                    status VARCHAR(50) NOT NULL DEFAULT 'not_shown',
+                    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                 );
             """)
 
@@ -107,4 +111,100 @@ def initialize_leads_table():
                 CREATE INDEX IF NOT EXISTS idx_leads_session
                 ON leads (session_id);
             """)
-           
+            
+
+def save_lead(
+    session_id: str,
+    name: str,
+    email: str = None,
+    phone: str = None,
+    consent: bool = False
+):
+    if not consent:
+        raise ValueError("Customer consent is required to save a lead.")
+
+    if not name or not name.strip():
+        raise ValueError("Customer name is required.")
+
+    if not email and not phone:
+        raise ValueError("Email address or phone number is required.")
+
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+
+            cursor.execute("""
+                SELECT id
+                FROM leads
+                WHERE session_id = %s
+                ORDER BY id DESC
+                LIMIT 1;
+            """, (session_id,))
+
+            existing_lead = cursor.fetchone()
+
+            if existing_lead:
+                cursor.execute("""
+                    UPDATE leads
+                    SET name = %s,
+                        email = %s,
+                        phone = %s,
+                        consent = %s
+                    WHERE id = %s
+                    RETURNING id;
+                """, (
+                    name,
+                    email,
+                    phone,
+                    consent,
+                    existing_lead[0]
+                ))
+
+            else:
+                cursor.execute("""
+                    INSERT INTO leads (
+                        session_id,
+                        name,
+                        email,
+                        phone,
+                        consent
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    RETURNING id;
+                """, (
+                    session_id,
+                    name,
+                    email,
+                    phone,
+                    consent
+                ))
+
+            lead_id = cursor.fetchone()[0]
+
+    return lead_id
+
+
+def get_lead_capture_status(session_id: str):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT status
+                FROM lead_capture_state
+                WHERE session_id = %s;
+            """, (session_id,))
+
+            result = cursor.fetchone()
+
+    return result[0] if result else "not_shown"
+
+
+def mark_lead_form_shown(session_id: str):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO lead_capture_state (session_id, status)
+                VALUES (%s, 'shown')
+                ON CONFLICT (session_id)
+                DO UPDATE SET
+                    status = 'shown',
+                    updated_at = CURRENT_TIMESTAMP;
+            """, (session_id,))        

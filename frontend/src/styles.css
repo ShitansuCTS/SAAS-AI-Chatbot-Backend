@@ -476,3 +476,89 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     max-width: 85%;
   }
 }
+
+/* Lead enquiry card */
+
+.lead-card {
+  width: min(100%, 750px);
+  margin-left: 46px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.lead-card h3 {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.lead-card p {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0 0 14px;
+}
+
+.lead-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lead-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.lead-form input,
+.lead-form textarea {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+}
+
+.lead-form textarea {
+  resize: vertical;
+  min-height: 85px;
+}
+
+.lead-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.lead-consent input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.lead-form .btn {
+  align-self: flex-start;
+}
+
+.lead-success {
+  color: var(--ok);
+  font-size: 0.9rem;
+}
+
+.lead-error {
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 600px) {
+  .lead-card {
+    margin-left: 0;
+  }
+}

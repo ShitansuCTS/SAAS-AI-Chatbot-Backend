@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { sendChat } from "../api.js";
+import { sendChat, submitLead } from "../api.js";
 
 const GREETING =
   "Hi there! 👋 I'm Nova, your AI assistant. I can answer questions about the company, its services, documents, and more. How can I help you today?";
@@ -21,6 +21,124 @@ function NovaAvatar() {
     </div>
   );
 }
+
+function LeadEnquiryCard({ sessionId }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState("");
+  const [error, setError] = useState("");
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!name.trim()) {
+      setError("Please enter your name.");
+      return;
+    }
+
+    if (!email.trim() && !phone.trim()) {
+      setError("Please provide either your email address or phone number.");
+      return;
+    }
+
+    if (!consent) {
+      setError("Please provide your consent before submitting.");
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const result = await submitLead({
+        session_id: sessionId,
+        name: name.trim(),
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        consent,
+      });
+
+      setSuccess(
+        result.message || "Your enquiry has been submitted successfully."
+      );
+    } catch (err) {
+      setError(err.message || "Unable to submit your enquiry. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="lead-card">
+      {success ? (
+        <>
+          <h3>Thank you!</h3>
+          <p className="lead-success">{success}</p>
+        </>
+      ) : (
+        <>
+          <h3>Let's connect! 👋</h3>
+          <p>
+            Share your contact details so our team can get in touch with you.
+            You can also continue chatting with Nova without submitting.
+          </p>
+
+          <form className="lead-form" onSubmit={handleSubmit}>
+            <label>
+              Your name *
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter your name"
+                required
+              />
+            </label>
+
+            <label>
+              Email address
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email"
+              />
+            </label>
+
+            <label>
+              Phone number
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Enter your phone number"
+              />
+            </label>
+
+            <label className="lead-consent">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
+              I agree to be contacted by Crushaders Tech regarding my enquiry.
+            </label>
+
+            {error && <p className="lead-error">{error}</p>}
+
+            <button className="btn" type="submit" disabled={submitting}>
+              {submitting ? "Submitting..." : "Submit Enquiry"}
+            </button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
+
 
 function ChatPanel() {
   const [messages, setMessages] = useState([
@@ -47,10 +165,13 @@ function ChatPanel() {
 
     try {
       const data = await sendChat(question, sessionId);
+      console.log("Nova API response:", data);
+      console.log("Lead form flag:", data.show_lead_form);
 
       setMessages((prev) => [
         ...prev,
         { role: "assistant", text: data.answer },
+        ...(data.show_lead_form ? [{ role: "lead-form" }] : []),
       ]);
     } catch (err) {
       setMessages((prev) => [
@@ -72,24 +193,25 @@ function ChatPanel() {
   return (
     <section className="panel chat">
       <div className="messages">
-        {messages.map((m, i) => (
-          <div
-            key={i}
-            className={`message-row ${m.role}-row`}
-          >
-            {m.role === "assistant" && <NovaAvatar />}
+        {messages.map((m, i) =>
+          m.role === "lead-form" ? (
+            <LeadEnquiryCard key={i} sessionId={sessionId} />
+          ) : (
+            <div key={i} className={`message-row ${m.role}-row`}>
+              {m.role === "assistant" && <NovaAvatar />}
 
-            <div className={`bubble ${m.role}`}>
-              {m.role === "assistant" ? (
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {m.text}
-                </ReactMarkdown>
-              ) : (
-                m.text
-              )}
+              <div className={`bubble ${m.role}`}>
+                {m.role === "assistant" ? (
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {m.text}
+                  </ReactMarkdown>
+                ) : (
+                  m.text
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        )}
 
         {showSuggestions && (
           <div className="suggestions">

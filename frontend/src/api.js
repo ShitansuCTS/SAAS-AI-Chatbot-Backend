@@ -36,6 +36,18 @@ export async function sendChat(question, sessionId) {
   );
 }
 
+export async function submitLead(leadData) {
+  return handle(
+    await fetch(`${BASE}/leads`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(leadData),
+    })
+  );
+}
+
 export async function ingestWebsite(url) {
   return handle(
     await fetch(`${BASE}/ingest-website`, {
