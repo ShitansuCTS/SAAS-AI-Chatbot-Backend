@@ -1,3 +1,5 @@
+"""Extract searchable text from uploaded PDF and TXT documents."""
+
 from pypdf import PdfReader
 from io import BytesIO
 from pathlib import Path

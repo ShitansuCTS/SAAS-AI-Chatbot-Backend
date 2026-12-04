@@ -1,3 +1,5 @@
+"""Generate chat responses and classify lead intent using Groq."""
+
 # from dotenv import load_dotenv
 # from groq import Groq
 

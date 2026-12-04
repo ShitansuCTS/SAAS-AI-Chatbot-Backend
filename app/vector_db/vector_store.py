@@ -2,9 +2,9 @@
 # from dotenv import load_dotenv
 # from qdrant_client import QdrantClient
 # from langchain_qdrant import QdrantVectorStore
-# from app.services.embedding_service import get_embeddings
+# from app.services.embeddings.embedding_service import get_embeddings
 # from langchain_core.documents import Document
-# from app.services.text_chunking import split_text_into_chunks
+# from app.services.sources.text_chunking import split_text_into_chunks
 
 # def get_vector_store():
 
@@ -70,9 +70,9 @@ import uuid
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient, models
 from langchain_qdrant import QdrantVectorStore
-from app.services.embedding_service import get_embeddings
+from app.services.embeddings.embedding_service import get_embeddings
 from langchain_core.documents import Document
-from app.services.text_chunking import split_text_into_chunks
+from app.services.sources.text_chunking import split_text_into_chunks
 
 load_dotenv()
 
@@ -100,9 +100,39 @@ def get_vector_store():
     return vector_store
 
 
-def generate_chunk_id(source: str, chunk_index: int):
-    unique_value = f"{source}:{chunk_index}"
+def generate_chunk_id(
+    source: str,
+    chunk_index: int,
+    source_id: str | None = None,
+):
+    unique_value = f"{source_id}:{source}:{chunk_index}" if source_id else f"{source}:{chunk_index}"
     return str(uuid.uuid5(uuid.NAMESPACE_URL, unique_value))
+
+
+def delete_source_documents(source_id: str):
+    client = get_qdrant_client()
+
+    client.create_payload_index(
+        collection_name=COLLECTION_NAME,
+        field_name="metadata.source_id",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+        wait=True
+    )
+
+    client.delete(
+        collection_name=COLLECTION_NAME,
+        points_selector=models.FilterSelector(
+            filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="metadata.source_id",
+                        match=models.MatchValue(value=str(source_id))
+                    )
+                ]
+            )
+        ),
+        wait=True
+    )
 
 
 def store_document(document: dict):
@@ -164,13 +194,22 @@ def store_document(document: dict):
                     "source": source,
                     "title": document.get("title") or document.get("filename"),
                     "source_type": document.get("source_type"),
-                    "chunk_index": index
+                    "chunk_index": index,
+                    **(
+                        {"source_id": str(document["source_id"])}
+                        if document.get("source_id")
+                        else {}
+                    )
                 }
             )
         )
 
         ids.append(
-            generate_chunk_id(source, index)
+            generate_chunk_id(
+                source,
+                index,
+                document.get("source_id"),
+            )
         )
 
     vector_store.add_documents(

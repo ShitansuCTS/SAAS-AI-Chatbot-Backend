@@ -1,3 +1,5 @@
+"""Create query and document embeddings with FastEmbed."""
+
 from langchain_community.embeddings import FastEmbedEmbeddings
 
 _embeddings = None

@@ -1,6 +1,10 @@
+"""Retrieve company context and orchestrate chat response generation."""
+
+from threading import Lock
+
 from qdrant_client import models
 from app.vector_db.vector_store import get_vector_store
-from app.services.llm_services import (
+from app.services.chat.llm_services import (
     generate_answer,
     detect_lead_intent
 )
@@ -15,39 +19,47 @@ from app.memory.chat_memory import (
 
 COMPANY_NAME = "Crushaders Tech"
 
+_text_index_ready = False
+_text_index_lock = Lock()
+
+
 def ensure_text_index():
+    global _text_index_ready
 
-    from app.vector_db.vector_store import get_qdrant_client, COLLECTION_NAME
+    if _text_index_ready:
+        return
 
-    client = get_qdrant_client()
+    with _text_index_lock:
+        if _text_index_ready:
+            return
 
-    collection = client.get_collection(COLLECTION_NAME)
+        from app.vector_db.vector_store import get_qdrant_client, COLLECTION_NAME
 
-    if "page_content" not in collection.payload_schema:
+        client = get_qdrant_client()
+        collection = client.get_collection(COLLECTION_NAME)
 
-        client.create_payload_index(
-            collection_name=COLLECTION_NAME,
-            field_name="page_content",
-            field_schema=models.TextIndexParams(
-                type="text",
-                tokenizer=models.TokenizerType.WORD,
-                min_token_len=2,
-                max_token_len=30,
-                lowercase=True
-            ),
-            wait=True
-        )
+        if "page_content" not in collection.payload_schema:
+            client.create_payload_index(
+                collection_name=COLLECTION_NAME,
+                field_name="page_content",
+                field_schema=models.TextIndexParams(
+                    type="text",
+                    tokenizer=models.TokenizerType.WORD,
+                    min_token_len=2,
+                    max_token_len=30,
+                    lowercase=True
+                ),
+                wait=True
+            )
 
-        print("Full-text index created successfully.")
-
-    else:
-        print("Full-text index already exists.")
+        _text_index_ready = True
 
 
 def retrieve_context(question: str):
 
     from app.vector_db.vector_store import get_qdrant_client, COLLECTION_NAME
 
+    ensure_text_index()
     vector_store = get_vector_store()
     client = get_qdrant_client()
 

@@ -1,8 +1,37 @@
-#add files to ignore
+# Secrets and local environment configuration
 .env
+.env.*
+!.env.example
+
+# Python virtual environments and generated files
 venv/
 .venv/
+env/
+ENV/
 __pycache__/
 *.py[cod]
-frontend/node_modules/
+*.egg-info/
+build/
+dist/
+
+# Test, coverage, and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Node.js and frontend build output
+node_modules/
+.next/
+out/
 frontend/dist/
+*.tsbuildinfo
+
+# Logs and operating-system files
+*.log
+.DS_Store
+Thumbs.db

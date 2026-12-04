@@ -288,9 +288,9 @@ In development, `vite.config.js` proxies `/api/*` to `localhost:8000`, so no COR
 Each service file has a `__main__` block, so you can test a layer without the whole app:
 
 ```bash
-python -m app.services.text_chunking        # prints chunks
-python -m app.services.embedding_service    # prints 384 dims
-python -m app.services.website_ingestion    # crawls a sample site
+python -m app.services.sources.text_chunking        # prints chunks
+python -m app.services.embeddings.embedding_service # prints 384 dims
+python -m app.services.sources.website_ingestion    # crawls a sample site
 python -m app.vector_db.vector_store        # stores a sample doc in Qdrant
 ```
 
