@@ -14,13 +14,37 @@ from app.memory.chat_memory import (
     get_lead_capture_status,
     mark_lead_form_shown
 )
+from app.memory.company_configuration import get_company_configuration
 # Minimum similarity score for retrieved chunks.
 # We will calibrate this value using actual retrieval tests.
 
-COMPANY_NAME = "Crushaders Tech"
-
 _text_index_ready = False
 _text_index_lock = Lock()
+
+
+def build_fallback_response(settings: dict) -> str:
+    fallback_message = settings.get("fallback_message")
+    if not isinstance(fallback_message, str) or not fallback_message.strip():
+        raise ValueError("A valid fallback message is not configured.")
+
+    company_name = settings["company_name"]
+    response = fallback_message.strip().replace(
+        "{company_name}",
+        company_name,
+    )
+
+    contact_details = []
+    support_email = settings.get("support_email")
+    support_phone = settings.get("support_phone")
+    if support_email:
+        contact_details.append(f"- **Email:** {support_email}")
+    if support_phone:
+        contact_details.append(f"- **Phone:** {support_phone}")
+
+    if contact_details:
+        response += "\n\nYou can contact us:\n" + "\n".join(contact_details)
+
+    return response
 
 
 def ensure_text_index():
@@ -146,6 +170,10 @@ Content:
     return "\n\n".join(relevant_chunks)
 
 def generate_rag_answer(question: str, session_id: str):
+    settings = get_company_configuration()["settings"]
+    company_name = settings["company_name"]
+    agent_name = settings["agent_name"]
+    system_prompt = settings["system_prompt"]
 
     # 1. Get previous conversation
     history = get_chat_history(session_id)
@@ -153,12 +181,18 @@ def generate_rag_answer(question: str, session_id: str):
     # 2. Retrieve relevant company information
     context = retrieve_context(question)
 
-    # 3. Generate Nova's response
+    # 3. Generate the configured assistant response
     answer = generate_answer(
         question,
         context,
-        history
+        history,
+        company_name=company_name,
+        agent_name=agent_name,
+        system_prompt=system_prompt,
     )
+
+    if answer is None:
+        answer = build_fallback_response(settings)
 
     # 4. Check whether the lead form was already shown
     lead_status = get_lead_capture_status(session_id)
@@ -169,7 +203,9 @@ def generate_rag_answer(question: str, session_id: str):
     if lead_status == "not_shown":
         is_potential_lead = detect_lead_intent(
             question,
-            history
+            history,
+            company_name=company_name,
+            agent_name=agent_name,
         )
 
         if is_potential_lead:

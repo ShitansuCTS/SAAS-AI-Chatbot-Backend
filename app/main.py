@@ -10,6 +10,7 @@ from app.api.routes.sources.documents import router as documents_router
 from app.api.routes.sources.qa import router as qa_router
 from app.api.routes.sources.websites import router as websites_router
 from app.memory.chat_memory import initialize_chat_table, initialize_leads_table
+from app.memory.company_configuration import initialize_company_configuration_table
 from app.memory.knowledge_sources import initialize_knowledge_sources_table
 
 app = FastAPI(
@@ -21,6 +22,7 @@ app = FastAPI(
 def startup_event():
     initialize_chat_table()
     initialize_leads_table()
+    initialize_company_configuration_table()
     initialize_knowledge_sources_table()
 app.add_middleware(
     CORSMiddleware,

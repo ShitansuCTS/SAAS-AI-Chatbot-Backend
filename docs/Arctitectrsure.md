@@ -68,8 +68,10 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 | `DELETE /api/admin/sources/{source_id}` | Removes a source's Qdrant chunks and PostgreSQL registry record. |
 | `POST /api/admin/sources/websites` | Crawls a bounded number of pages from a public website and indexes their text. |
 | `POST /api/admin/sources/qa` | Validates and indexes a manually entered question and answer. |
+| `GET /api/admin/company-configuration` | Returns the current company configuration, including its company name and logo URL. |
+| `PATCH /api/admin/company-configuration` | Validates and updates one or more company settings in PostgreSQL. |
 
-All eleven route paths are registered by `app/main.py`, but each route implementation
+All thirteen route paths are registered by `app/main.py`, but each route implementation
 lives in its own file under `app/api/routes/`.
 
 The Chats page can request `GET /api/chat/sessions?limit=50&offset=0` to populate
@@ -129,6 +131,42 @@ sources. It first marks the source as deleting, removes its Qdrant chunks, and
 then removes its PostgreSQL registry record. Deletion is rejected while a source
 is processing. If Qdrant is unavailable, the source stays marked as deleting so
 the frontend can retry the request without exposing its vectors as removed.
+
+Company settings are stored as JSONB in the singleton
+`company_configuration` PostgreSQL table. Startup seeds defaults only when
+settings are missing and preserves settings already saved. Existing
+company-name-only rows are migrated into the JSONB settings field. Chat
+generation and lead-intent prompts read the saved company name and agent name
+from PostgreSQL, so changing them takes effect without a backend restart.
+Fallback text and support contacts are also managed in this configuration.
+
+Example partial update:
+
+```json
+{
+  "settings": {
+    "company_name": "Acme Studio",
+    "logo_url": "https://example.com/logo.png",
+    "agent_name": "Ava",
+    "system_prompt": "Keep answers concise and welcoming.",
+    "fallback_message": "I couldn't find that information for {company_name}.",
+    "support_email": "help@example.com",
+    "support_phone": "+1 555 0100"
+  }
+}
+```
+
+Send only fields being changed. Set `logo_url`, `support_email`, or
+`support_phone` to `null` to clear them. The configurable system prompt is
+additional company guidance; fixed backend safety and data-handling rules remain
+in effect.
+
+For chat replies, the model returns an answerability flag even when retrieval
+returns no context. This allows it to respond briefly to greetings and
+pleasantries without inventing company facts. If it cannot answer a factual
+question from the provided context, the backend assembles the configured
+fallback and optional contact details. The frontend continues to receive the
+same `answer` field in the chat response.
 
 ## 4. Chat: end-to-end request flow
 
