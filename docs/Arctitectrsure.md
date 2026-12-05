@@ -59,6 +59,8 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 |---|---|
 | `GET /api/health` | Returns `{"status":"healthy"}`. This is a simple process check, not a check of every dependency. |
 | `POST /api/chat` | Retrieves company context, generates a response, stores the conversation, and may signal that the lead form should be shown. |
+| `GET /api/chat/sessions` | Lists chat sessions ordered by most recently active, with pagination and preview fields. |
+| `GET /api/chat/sessions/{session_id}` | Returns every saved question-and-answer exchange in one chat session. |
 | `POST /api/admin/login` | Compares the submitted password with `ADMIN_PASSWORD`. It does not issue a login token or create a persistent authenticated session. |
 | `POST /api/leads` | Validates consent and at least one contact method, then saves or updates a lead. |
 | `POST /api/upload-document` | Accepts a PDF or TXT file, extracts and indexes its text, and returns upload information. |
@@ -67,8 +69,14 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 | `POST /api/admin/sources/websites` | Crawls a bounded number of pages from a public website and indexes their text. |
 | `POST /api/admin/sources/qa` | Validates and indexes a manually entered question and answer. |
 
-All nine route paths are registered by `app/main.py`, but each route implementation
+All eleven route paths are registered by `app/main.py`, but each route implementation
 lives in its own file under `app/api/routes/`.
+
+The Chats page can request `GET /api/chat/sessions?limit=50&offset=0` to populate
+its session list, then call `GET /api/chat/sessions/{session_id}` when a session
+is selected. Session summaries include the first question as a title, the latest
+question and answer as a preview, message count, and last activity timestamp.
+The session-list limit is bounded to 100 records per request.
 
 ### Chat request and response
 

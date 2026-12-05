@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 from uuid import UUID
 
@@ -51,6 +52,57 @@ class ChatRouteTests(unittest.TestCase):
             "Hi again",
             "existing-session",
         )
+
+    @patch("app.api.routes.chat.list_chat_sessions")
+    def test_lists_chat_sessions_with_pagination(self, list_chat_sessions):
+        created_at = datetime(2026, 12, 5, tzinfo=timezone.utc)
+        list_chat_sessions.return_value = [{
+            "session_id": "session-1",
+            "title": "First question",
+            "last_question": "Latest question",
+            "last_answer": "Latest answer",
+            "message_count": 2,
+            "last_message_at": created_at,
+        }]
+
+        response = self.client.get("/api/chat/sessions?limit=10&offset=20")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()[0]["session_id"], "session-1")
+        self.assertEqual(response.json()[0]["message_count"], 2)
+        list_chat_sessions.assert_called_once_with(limit=10, offset=20)
+
+    @patch("app.api.routes.chat.get_chat_session_messages")
+    def test_gets_messages_for_a_session(self, get_chat_session_messages):
+        created_at = datetime(2026, 12, 5, tzinfo=timezone.utc)
+        get_chat_session_messages.return_value = [{
+            "id": 12,
+            "question": "What do you offer?",
+            "answer": "We build chatbots.",
+            "created_at": created_at,
+        }]
+
+        response = self.client.get("/api/chat/sessions/session-1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["session_id"], "session-1")
+        self.assertEqual(
+            response.json()["messages"][0]["question"],
+            "What do you offer?",
+        )
+        get_chat_session_messages.assert_called_once_with("session-1")
+
+    @patch("app.api.routes.chat.get_chat_session_messages", return_value=[])
+    def test_returns_not_found_for_unknown_session(self, get_messages):
+        response = self.client.get("/api/chat/sessions/missing-session")
+
+        self.assertEqual(response.status_code, 404)
+        get_messages.assert_called_once_with("missing-session")
+
+    def test_session_list_pagination_is_bounded(self):
+        response = self.client.get("/api/chat/sessions?limit=101")
+
+        self.assertEqual(response.status_code, 422)
 
 
 if __name__ == "__main__":

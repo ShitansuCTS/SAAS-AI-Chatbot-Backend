@@ -56,6 +56,81 @@ def get_chat_history(session_id: str):
     ]
 
 
+def list_chat_sessions(limit: int = 50, offset: int = 0):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                WITH ranked_messages AS (
+                    SELECT
+                        session_id,
+                        question,
+                        answer,
+                        created_at,
+                        id,
+                        COUNT(*) OVER (
+                            PARTITION BY session_id
+                        ) AS message_count,
+                        FIRST_VALUE(question) OVER (
+                            PARTITION BY session_id
+                            ORDER BY id ASC
+                        ) AS title,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY session_id
+                            ORDER BY id DESC
+                        ) AS latest_message
+                    FROM chat_history
+                )
+                SELECT
+                    session_id,
+                    title,
+                    question AS last_question,
+                    answer AS last_answer,
+                    message_count,
+                    created_at AS last_message_at
+                FROM ranked_messages
+                WHERE latest_message = 1
+                ORDER BY last_message_at DESC, session_id
+                LIMIT %s OFFSET %s;
+            """, (limit, offset))
+
+            rows = cursor.fetchall()
+
+    return [
+        {
+            "session_id": row[0],
+            "title": row[1],
+            "last_question": row[2],
+            "last_answer": row[3],
+            "message_count": row[4],
+            "last_message_at": row[5],
+        }
+        for row in rows
+    ]
+
+
+def get_chat_session_messages(session_id: str):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT id, question, answer, created_at
+                FROM chat_history
+                WHERE session_id = %s
+                ORDER BY id ASC;
+            """, (session_id,))
+
+            rows = cursor.fetchall()
+
+    return [
+        {
+            "id": row[0],
+            "question": row[1],
+            "answer": row[2],
+            "created_at": row[3],
+        }
+        for row in rows
+    ]
+
+
 def save_chat_message(session_id: str, question: str, answer: str):
     with get_db_connection() as connection:
         with connection.cursor() as cursor:

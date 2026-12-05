@@ -1,8 +1,17 @@
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
-from app.models.chat_models import ChatRequest, ChatResponse
+from app.memory.chat_memory import (
+    get_chat_session_messages,
+    list_chat_sessions,
+)
+from app.models.chat_models import (
+    ChatRequest,
+    ChatResponse,
+    ChatSessionDetail,
+    ChatSessionSummary,
+)
 from app.services.chat.rag_service import generate_rag_answer
 
 logger = logging.getLogger(__name__)
@@ -29,3 +38,41 @@ def chat(request: ChatRequest):
             status_code=500,
             detail="Unable to generate a chat response. Please try again."
         ) from error
+
+
+@router.get("/chat/sessions", response_model=list[ChatSessionSummary])
+def get_sessions(
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    try:
+        return list_chat_sessions(limit=limit, offset=offset)
+    except Exception as error:
+        logger.exception("Could not retrieve chat sessions")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve chat sessions.",
+        ) from error
+
+
+@router.get(
+    "/chat/sessions/{session_id}",
+    response_model=ChatSessionDetail,
+)
+def get_session(session_id: str):
+    try:
+        messages = get_chat_session_messages(session_id)
+    except Exception as error:
+        logger.exception("Could not retrieve chat session %s", session_id)
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve this chat session.",
+        ) from error
+
+    if not messages:
+        raise HTTPException(
+            status_code=404,
+            detail="Chat session not found.",
+        )
+
+    return {"session_id": session_id, "messages": messages}

@@ -1,6 +1,8 @@
 
 from uuid import uuid4
 
+from datetime import datetime
+
 from pydantic import BaseModel, HttpUrl, Field
 
 class ChatRequest(BaseModel):
@@ -17,6 +19,27 @@ class ChatResponse(BaseModel):
     show_lead_form: bool = False
 
  
+class ChatSessionSummary(BaseModel):
+    session_id: str
+    title: str
+    last_question: str
+    last_answer: str
+    message_count: int
+    last_message_at: datetime
+
+
+class ChatSessionMessage(BaseModel):
+    id: int
+    question: str
+    answer: str
+    created_at: datetime
+
+
+class ChatSessionDetail(BaseModel):
+    session_id: str
+    messages: list[ChatSessionMessage]
+
+
 class WebsiteIngestionRequest(BaseModel):
     url: HttpUrl
     max_pages: int = Field(default=10, ge=1, le=20)
