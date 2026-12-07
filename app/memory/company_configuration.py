@@ -13,6 +13,15 @@ DEFAULT_COMPANY_CONFIGURATION = {
     ),
     "support_email": "sales@crushaderstech.com",
     "support_phone": "+91 9124613014 / +91 9124613012",
+    "widget": {
+        "primary_color": "#2563EB",
+        "position": "right",
+        "header_title": "Nova",
+        "welcome_message": "Hi! How can I help you today?",
+        "input_placeholder": "Type your message...",
+        "show_disclaimer": True,
+        "show_powered_by": True,
+    },
 }
 
 
@@ -64,8 +73,18 @@ def initialize_company_configuration_table():
             """, (json.dumps(DEFAULT_COMPANY_CONFIGURATION),))
             cursor.execute("""
                 UPDATE company_configuration
-                SET settings = %s::jsonb || settings;
-            """, (json.dumps(DEFAULT_COMPANY_CONFIGURATION),))
+                SET settings =
+                    %s::jsonb
+                    || settings
+                    || jsonb_build_object(
+                        'widget',
+                        %s::jsonb->'widget'
+                        || COALESCE(settings->'widget', '{}'::jsonb)
+                    );
+            """, (
+                json.dumps(DEFAULT_COMPANY_CONFIGURATION),
+                json.dumps(DEFAULT_COMPANY_CONFIGURATION),
+            ))
 
 
 def get_company_configuration():
@@ -104,11 +123,18 @@ def update_company_configuration(settings: dict):
         with connection.cursor() as cursor:
             cursor.execute("""
                 UPDATE company_configuration
-                SET settings = settings || %s::jsonb,
+                SET settings =
+                    settings
+                    || (%s::jsonb - 'widget')
+                    || jsonb_build_object(
+                        'widget',
+                        COALESCE(settings->'widget', '{}'::jsonb)
+                        || COALESCE(%s::jsonb->'widget', '{}'::jsonb)
+                    ),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = 1
                 RETURNING settings, updated_at;
-            """, (json.dumps(settings),))
+            """, (json.dumps(settings), json.dumps(settings)))
             row = cursor.fetchone()
 
     if row is None:

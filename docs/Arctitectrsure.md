@@ -63,6 +63,7 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 | `GET /api/chat/sessions/{session_id}` | Returns every saved question-and-answer exchange in one chat session. |
 | `POST /api/admin/login` | Compares the submitted password with `ADMIN_PASSWORD`. It does not issue a login token or create a persistent authenticated session. |
 | `POST /api/leads` | Validates consent and at least one contact method, then saves or updates a lead. |
+| `GET /api/admin/leads` | Lists captured leads in reverse chronological order with pagination. |
 | `POST /api/upload-document` | Accepts a PDF or TXT file, extracts and indexes its text, and returns upload information. |
 | `GET /api/admin/sources` | Lists registered sources and their status for the frontend. |
 | `DELETE /api/admin/sources/{source_id}` | Removes a source's Qdrant chunks and PostgreSQL registry record. |
@@ -70,8 +71,9 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 | `POST /api/admin/sources/qa` | Validates and indexes a manually entered question and answer. |
 | `GET /api/admin/company-configuration` | Returns the current company configuration, including its company name and logo URL. |
 | `PATCH /api/admin/company-configuration` | Validates and updates one or more company settings in PostgreSQL. |
+| `GET /api/widget/configuration` | Public, safe-to-expose widget appearance settings only. |
 
-All thirteen route paths are registered by `app/main.py`, but each route implementation
+All fifteen route paths are registered by `app/main.py`, but each route implementation
 lives in its own file under `app/api/routes/`.
 
 The Chats page can request `GET /api/chat/sessions?limit=50&offset=0` to populate
@@ -160,6 +162,29 @@ Send only fields being changed. Set `logo_url`, `support_email`, or
 `support_phone` to `null` to clear them. The configurable system prompt is
 additional company guidance; fixed backend safety and data-handling rules remain
 in effect.
+
+Widget presentation settings live under the nested `settings.widget` object and
+are partially updated through the same admin configuration API:
+
+```json
+{
+  "settings": {
+    "widget": {
+      "primary_color": "#2563EB",
+      "position": "right",
+      "header_title": "Nova",
+      "welcome_message": "Hi! How can I help you today?",
+      "input_placeholder": "Type your message...",
+      "show_disclaimer": true,
+      "show_powered_by": true
+    }
+  }
+}
+```
+
+Partial widget updates preserve other widget values. The public
+`GET /api/widget/configuration` endpoint returns only the widget object; it does
+not expose company prompts or support contact details.
 
 For chat replies, the model returns an answerability flag even when retrieval
 returns no context. This allows it to respond briefly to greetings and

@@ -9,6 +9,7 @@ from app.api.routes.sources.catalog import router as sources_router
 from app.api.routes.sources.documents import router as documents_router
 from app.api.routes.sources.qa import router as qa_router
 from app.api.routes.sources.websites import router as websites_router
+from app.api.routes.widget import router as widget_router
 from app.memory.chat_memory import initialize_chat_table, initialize_leads_table
 from app.memory.company_configuration import initialize_company_configuration_table
 from app.memory.knowledge_sources import initialize_knowledge_sources_table
@@ -30,6 +31,7 @@ app.add_middleware(
         "https://ai-saas-eta-dusky.vercel.app",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://saas-ai-chatbot-frontend.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -53,3 +55,6 @@ app.include_router(documents_router)
 app.include_router(sources_router)
 app.include_router(websites_router)
 app.include_router(qa_router)
+
+# Public widget appearance configuration
+app.include_router(widget_router)

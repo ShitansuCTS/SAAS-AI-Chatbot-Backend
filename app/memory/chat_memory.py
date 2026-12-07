@@ -239,6 +239,32 @@ def save_lead(
     return lead_id
 
 
+def list_leads(limit: int = 50, offset: int = 0):
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT name, email, phone, session_id, consent, status, created_at
+                FROM leads
+                ORDER BY created_at DESC, id DESC
+                LIMIT %s OFFSET %s;
+            """, (limit, offset))
+
+            rows = cursor.fetchall()
+
+    return [
+        {
+            "name": row[0],
+            "email": row[1],
+            "phone": row[2],
+            "session_id": row[3],
+            "consent": row[4],
+            "status": row[5],
+            "created_at": row[6],
+        }
+        for row in rows
+    ]
+
+
 def get_lead_capture_status(session_id: str):
     with get_db_connection() as connection:
         with connection.cursor() as cursor:

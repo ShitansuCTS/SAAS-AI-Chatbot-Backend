@@ -7,6 +7,17 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
+DEFAULT_WIDGET_SETTINGS = {
+    "primary_color": "#2563EB",
+    "position": "right",
+    "header_title": "Nova",
+    "welcome_message": "Hi! How can I help you today?",
+    "input_placeholder": "Type your message...",
+    "show_disclaimer": True,
+    "show_powered_by": True,
+}
+
+
 class CompanyConfigurationRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
@@ -22,6 +33,7 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
                 "fallback_message": "I couldn't find that.",
                 "support_email": "help@example.com",
                 "support_phone": "+1 555 0100",
+                "widget": DEFAULT_WIDGET_SETTINGS,
             },
             "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
         }
@@ -50,6 +62,10 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
             response.json()["settings"]["support_email"],
             "help@example.com",
         )
+        self.assertEqual(
+            response.json()["settings"]["widget"],
+            DEFAULT_WIDGET_SETTINGS,
+        )
         get_configuration.assert_called_once_with()
 
     @patch("app.api.routes.admin.update_company_configuration")
@@ -60,6 +76,7 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
                 "logo_url": None,
                 "agent_name": "Nova",
                 "system_prompt": "",
+                "widget": DEFAULT_WIDGET_SETTINGS,
             },
             "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
         }
@@ -89,6 +106,7 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
                 "logo_url": None,
                 "agent_name": "Ava",
                 "system_prompt": "Answer briefly.",
+                "widget": DEFAULT_WIDGET_SETTINGS,
             },
             "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
         }
@@ -125,6 +143,7 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
                 "fallback_message": "I could not find that.",
                 "support_email": "help@example.com",
                 "support_phone": None,
+                "widget": DEFAULT_WIDGET_SETTINGS,
             },
             "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
         }
@@ -156,6 +175,9 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
             "settings": {
                 "company_name": "Acme Studio",
                 "logo_url": None,
+                "agent_name": "Nova",
+                "system_prompt": "",
+                "widget": DEFAULT_WIDGET_SETTINGS,
             },
             "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
         }
@@ -214,6 +236,91 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
 
         self.assertEqual(blank_fallback.status_code, 422)
         self.assertEqual(invalid_email.status_code, 422)
+
+    @patch("app.api.routes.admin.update_company_configuration")
+    def test_patches_widget_settings_without_requiring_all_fields(
+        self,
+        update_configuration,
+    ):
+        update_configuration.return_value = {
+            "settings": {
+                "company_name": "Acme Studio",
+                "logo_url": None,
+                "agent_name": "Ava",
+                "system_prompt": "",
+                "widget": {
+                    **DEFAULT_WIDGET_SETTINGS,
+                    "primary_color": "#ff8800",
+                    "position": "left",
+                },
+            },
+            "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
+        }
+
+        response = self.client.patch(
+            "/api/admin/company-configuration",
+            json={
+                "settings": {
+                    "widget": {
+                        "primary_color": "#ff8800",
+                        "position": "left",
+                    }
+                }
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["settings"]["widget"]["position"],
+            "left",
+        )
+        update_configuration.assert_called_once_with({
+            "widget": {
+                "primary_color": "#ff8800",
+                "position": "left",
+            }
+        })
+
+    def test_rejects_invalid_widget_settings(self):
+        invalid_color = self.client.patch(
+            "/api/admin/company-configuration",
+            json={"settings": {"widget": {"primary_color": "blue"}}},
+        )
+        invalid_position = self.client.patch(
+            "/api/admin/company-configuration",
+            json={"settings": {"widget": {"position": "center"}}},
+        )
+        empty_widget = self.client.patch(
+            "/api/admin/company-configuration",
+            json={"settings": {"widget": {}}},
+        )
+
+        self.assertEqual(invalid_color.status_code, 422)
+        self.assertEqual(invalid_position.status_code, 422)
+        self.assertEqual(empty_widget.status_code, 422)
+
+
+class PublicWidgetConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    @patch("app.api.routes.widget.get_company_configuration")
+    def test_returns_only_public_widget_settings(self, get_configuration):
+        get_configuration.return_value = {
+            "settings": {
+                "company_name": "Acme Studio",
+                "system_prompt": "Private instructions",
+                "support_email": "private@example.com",
+                "widget": DEFAULT_WIDGET_SETTINGS,
+            }
+        }
+
+        response = self.client.get("/api/widget/configuration")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"widget": DEFAULT_WIDGET_SETTINGS})
+        self.assertNotIn("system_prompt", response.json())
+        self.assertNotIn("support_email", response.json())
 
 
 if __name__ == "__main__":

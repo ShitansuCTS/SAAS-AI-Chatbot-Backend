@@ -53,3 +53,13 @@ class LeadSubmissionRequest(BaseModel):
     email: str | None = None
     phone: str | None = None
     consent: bool
+
+
+class LeadResponse(BaseModel):
+    name: str
+    email: str | None = None
+    phone: str | None = None
+    session_id: str
+    consent: bool
+    status: str
+    created_at: datetime

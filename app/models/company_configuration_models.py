@@ -9,6 +9,50 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from typing import Literal
+
+
+class WidgetSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    primary_color: str | None = Field(
+        default=None,
+        pattern=r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+    )
+    position: Literal["left", "right"] | None = None
+    header_title: str | None = Field(default=None, min_length=1, max_length=100)
+    welcome_message: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=500,
+    )
+    input_placeholder: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+    )
+    show_disclaimer: bool | None = None
+    show_powered_by: bool | None = None
+
+    @field_validator(
+        "header_title",
+        "welcome_message",
+        "input_placeholder",
+    )
+    @classmethod
+    def require_nonblank_widget_text(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("Widget text settings cannot be null.")
+        value = value.strip()
+        if not value:
+            raise ValueError("Widget text settings must not be blank.")
+        return value
+
+    @model_validator(mode="after")
+    def require_widget_setting(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one widget setting must be provided.")
+        return self
 
 
 class CompanySettingsPatch(BaseModel):
@@ -21,6 +65,7 @@ class CompanySettingsPatch(BaseModel):
     fallback_message: str | None = Field(default=None, min_length=1, max_length=2000)
     support_email: str | None = Field(default=None, max_length=254)
     support_phone: str | None = Field(default=None, max_length=50)
+    widget: WidgetSettingsPatch | None = None
 
     @field_validator("company_name")
     @classmethod
@@ -82,6 +127,16 @@ class CompanySettingsPatch(BaseModel):
         value = value.strip()
         return value or None
 
+    @field_validator("widget")
+    @classmethod
+    def require_widget_object(
+        cls,
+        value: WidgetSettingsPatch | None,
+    ) -> WidgetSettingsPatch | None:
+        if value is None:
+            raise ValueError("Widget settings must be an object.")
+        return value
+
 
 class CompanyConfigurationUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -93,6 +148,16 @@ class CompanyConfigurationUpdateRequest(BaseModel):
         if not self.settings.model_fields_set:
             raise ValueError("At least one company setting must be provided.")
         return self
+
+
+class WidgetSettingsResponse(BaseModel):
+    primary_color: str
+    position: Literal["left", "right"]
+    header_title: str
+    welcome_message: str
+    input_placeholder: str
+    show_disclaimer: bool
+    show_powered_by: bool
 
 
 class CompanySettingsResponse(BaseModel):
@@ -107,8 +172,13 @@ class CompanySettingsResponse(BaseModel):
     )
     support_email: str | None = None
     support_phone: str | None = None
+    widget: WidgetSettingsResponse
 
 
 class CompanyConfigurationResponse(BaseModel):
     settings: CompanySettingsResponse
     updated_at: datetime
+
+
+class PublicWidgetConfigurationResponse(BaseModel):
+    widget: WidgetSettingsResponse
