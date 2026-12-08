@@ -1,5 +1,9 @@
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from app.api.routes.widget_page import router as widget_page_router
 
 from app.api.routes.admin import router as admin_router
 from app.api.routes.chat import router as chat_router
@@ -17,6 +21,12 @@ from app.memory.knowledge_sources import initialize_knowledge_sources_table
 app = FastAPI(
     docs_url="/api/docs",
     openapi_url="/api/openapi.json"
+)
+
+app.mount(
+    "/static",
+    StaticFiles(directory=Path(__file__).resolve().parent / "static"),
+    name="static"
 )
 
 @app.on_event("startup")
@@ -58,3 +68,6 @@ app.include_router(qa_router)
 
 # Public widget appearance configuration
 app.include_router(widget_router)
+
+# Embedded chatbot page
+app.include_router(widget_page_router)

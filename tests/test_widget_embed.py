@@ -1,0 +1,100 @@
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+WIDGET_SETTINGS = {
+    "primary_color": "#1A73E8",
+    "position": "left",
+    "header_title": "Chat with Acme",
+    "welcome_message": "Welcome!",
+    "input_placeholder": "Ask a question...",
+    "show_disclaimer": False,
+    "show_powered_by": True,
+}
+
+
+class WidgetEmbedTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    @patch("app.api.routes.widget.get_company_configuration")
+    def test_public_widget_endpoint_returns_only_widget_settings(
+        self,
+        get_configuration,
+    ):
+        get_configuration.return_value = {
+            "settings": {
+                "widget": WIDGET_SETTINGS,
+                "company_name": "Acme",
+                "system_prompt": "Do not expose.",
+                "support_email": "private@example.com",
+                "logo_url": "https://example.com/logo.png",
+                "agent_name": "Ava",
+            }
+        }
+
+        response = self.client.get("/api/widget/configuration")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "widget": {
+                    **WIDGET_SETTINGS,
+                    "logo_url": "https://example.com/logo.png",
+                    "agent_name": "Ava",
+                }
+            },
+        )
+        self.assertNotIn("system_prompt", response.json())
+        self.assertNotIn("support_email", response.json())
+
+    def test_chat_frame_exposes_history_and_new_chat_controls(self):
+        response = self.client.get("/widget/frame")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="historyButton"', response.text)
+        self.assertIn('id="historyPanel"', response.text)
+        self.assertIn('id="historyBackdrop"', response.text)
+        self.assertIn('id="newChatButton"', response.text)
+        self.assertIn('id="closeChatButton"', response.text)
+        self.assertIn('window.parent.postMessage({ type: "company-chat-widget-close" }, "*")', response.text)
+        self.assertIn("localStorage", response.text)
+        self.assertIn("/api/chat", response.text)
+        self.assertIn("/api/leads", response.text)
+
+    def test_embed_script_uses_its_host_and_creates_iframe_widget(self):
+        response = self.client.get("/static/widget/chat-widget.js")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("new URL(script.src).origin", response.text)
+        self.assertIn("/widget/frame", response.text)
+        self.assertIn("setLauncherLogo(msg.widget.logo_url)", response.text)
+        self.assertIn('".cw-launcher.cw-has-logo svg{display:none}"', response.text)
+        self.assertIn("width:50px;height:50px", response.text)
+        self.assertNotIn("localhost:8000", response.text)
+
+    def test_widget_route_alias_serves_the_chat_frame(self):
+        response = self.client.get("/widget?chatbot_id=crushaders-main")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('id="chatForm"', response.text)
+
+    def test_frame_serves_widget_ui_with_existing_chat_and_lead_apis(self):
+        frame = self.client.get("/widget/frame")
+
+        self.assertEqual(frame.status_code, 200)
+        self.assertIn("/api/widget/configuration", frame.text)
+        self.assertIn("/api/chat", frame.text)
+        self.assertIn("/api/leads", frame.text)
+        self.assertIn('id="historyPanel"', frame.text)
+        self.assertIn('id="newChatButton"', frame.text)
+        self.assertNotIn("localhost:8000", frame.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

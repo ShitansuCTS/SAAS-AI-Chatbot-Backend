@@ -312,13 +312,24 @@ class PublicWidgetConfigurationTests(unittest.TestCase):
                 "system_prompt": "Private instructions",
                 "support_email": "private@example.com",
                 "widget": DEFAULT_WIDGET_SETTINGS,
+                "logo_url": None,
+                "agent_name": "Nova",
             }
         }
 
         response = self.client.get("/api/widget/configuration")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"widget": DEFAULT_WIDGET_SETTINGS})
+        self.assertEqual(
+            response.json(),
+            {
+                "widget": {
+                    **DEFAULT_WIDGET_SETTINGS,
+                    "logo_url": None,
+                    "agent_name": "Nova",
+                }
+            },
+        )
         self.assertNotIn("system_prompt", response.json())
         self.assertNotIn("support_email", response.json())
 

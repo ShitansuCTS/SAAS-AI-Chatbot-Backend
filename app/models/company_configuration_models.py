@@ -180,5 +180,10 @@ class CompanyConfigurationResponse(BaseModel):
     updated_at: datetime
 
 
+class PublicWidgetSettingsResponse(WidgetSettingsResponse):
+    logo_url: AnyHttpUrl | None = None
+    agent_name: str = "Nova"
+
+
 class PublicWidgetConfigurationResponse(BaseModel):
-    widget: WidgetSettingsResponse
+    widget: PublicWidgetSettingsResponse

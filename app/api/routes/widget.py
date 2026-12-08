@@ -19,7 +19,13 @@ router = APIRouter(prefix="/api/widget", tags=["widget"])
 def get_public_widget_configuration():
     try:
         settings = get_company_configuration()["settings"]
-        return {"widget": settings["widget"]}
+        return {
+            "widget": {
+                **settings["widget"],
+                "logo_url": settings.get("logo_url"),
+                "agent_name": settings.get("agent_name", "Nova"),
+            }
+        }
     except Exception as error:
         logger.exception("Could not retrieve public widget configuration")
         raise HTTPException(

@@ -186,6 +186,26 @@ Partial widget updates preserve other widget values. The public
 `GET /api/widget/configuration` endpoint returns only the widget object; it does
 not expose company prompts or support contact details.
 
+### Embedding the chatbot
+
+The backend serves the standalone JavaScript loader and isolated chat frame:
+
+```html
+<script
+  chatbot_id="crushaders-main"
+  data-type="default"
+  src="https://api.testctsl.in/static/widget/chat-widget.js"
+></script>
+```
+
+The loader derives the API origin from its own script URL and creates a
+responsive iframe. The iframe fetches public appearance settings, sends
+questions to the existing `POST /api/chat` endpoint, and uses the existing
+`POST /api/leads` endpoint if chat requests a lead form. The single-company
+backend currently supports one configuration; `chatbot_id` is accepted for
+embed compatibility and does not select a tenant. The embed host must serve
+this script over HTTPS in production.
+
 For chat replies, the model returns an answerability flag even when retrieval
 returns no context. This allows it to respond briefly to greetings and
 pleasantries without inventing company facts. If it cannot answer a factual

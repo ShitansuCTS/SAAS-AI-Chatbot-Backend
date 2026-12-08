@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>Chat Widget</title>
+    <link rel="stylesheet" href="/static/widget/chat-widget.css">
+</head>
+<body>
+  <main class="chat-shell" id="chatShell" aria-label="Chat with us">
+    <header class="chat-header">
+      <button class="icon-button" id="historyButton" type="button" aria-label="Open chat history" aria-expanded="false" title="Chat history">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="brand-mark" id="brandMark" aria-hidden="true">✦</div>
+      <div class="header-copy">
+        <h1 id="headerTitle">Chat with us</h1>
+        <p>I am here to help you</p>
+      </div>
+      <button class="icon-button" id="newChatButton" type="button" aria-label="Start a new chat" title="Start a new chat">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 1-2.3-5.7"/><path d="M20 4v6h-6"/></svg>
+      </button>
+      <button class="icon-button close-button" id="closeChatButton" type="button" aria-label="Close chat" title="Close chat">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <section class="chat-content" id="chatContent">
+      <button class="history-backdrop" id="historyBackdrop" type="button" aria-label="Close chat history" tabindex="-1"></button>
+      <aside class="history-panel" id="historyPanel" aria-hidden="true">
+        <div class="history-head">
+          <strong>Your conversations</strong>
+          <button class="icon-button" id="closeHistoryButton" type="button" aria-label="Close history" style="color:#334155">✕</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </aside>
+
+      <div class="chat-messages" id="messages" aria-live="polite">
+        <p class="disclaimer" id="disclaimer" hidden>
+          I'm an AI agent. While I aim for accuracy, my responses may not always be entirely correct or up-to-date.
+        </p>
+        <div class="welcome">
+          <p class="welcome-label" id="welcomeLabel">Chat with us</p>
+          <div class="message bot" id="welcomeMessage">Hello! How can I help you today?</div>
+        </div>
+        <div id="messageList" style="display:flex;flex-direction:column;gap:12px"></div>
+      </div>
+
+      <div class="lead-slot" id="leadSlot" hidden></div>
+
+      <div class="chat-input-wrap">
+        <form class="chat-input" id="chatForm">
+          <label class="sr-only" for="question">Type your message</label>
+          <input id="question" type="text" autocomplete="off" placeholder="Type your message..." />
+          <button id="voiceButton" type="button" aria-label="Start voice input" title="Voice input">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/></svg>
+          </button>
+          <button id="sendButton" type="submit" aria-label="Send message" title="Send message">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </form>
+        <p id="voiceError" class="form-error" role="status" hidden></p>
+      </div>
+      <footer class="chat-footer" id="chatFooter" hidden>
+        Powered by <a href="https://crushaderstech.com" target="_blank" rel="noopener noreferrer">&nbsp;CrushadersIQ</a>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const chatbotId = params.get("chatbot_id") || "crushaders-main";
+      const parentOriginParam = params.get("parent_origin") || "";
+      const API_BASE = window.location.origin;
+      const $ = (id) => document.getElementById(id);
+
+      const messagesEl = $("messageList");
+      const messagesScroller = $("messages");
+      const input = $("question");
+      const sendButton = $("sendButton");
+      const voiceButton = $("voiceButton");
+      const leadSlot = $("leadSlot");
+
+      let settings = {};
+      let sessionId = createSessionId();
+      let messages = [];
+      let loading = false;
+      let leadSubmitted = false;
+      let recognition = null;
+      let history = [];
+      let voiceError = "";
+
+      function createSessionId() {
+        return window.crypto && crypto.randomUUID
+          ? crypto.randomUUID()
+          : "session-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+      }
+
+      function storageKey() {
+        return "crushaders-widget-history:" + chatbotId + ":" + (parentOriginParam || "unknown-site");
+      }
+
+      function safeText(value, fallback = "") {
+        return typeof value === "string" && value.trim() ? value : fallback;
+      }
+
+      function setPrimaryColor(value) {
+        const color = safeText(value, "#2563eb");
+        document.documentElement.style.setProperty("--primary", color);
+        settings.primary_color = color;
+      }
+
+      function notifyParent(widgetSettings) {
+        postMessageToParent({
+          type: "company-chat-widget-config",
+          widget: widgetSettings
+        });
+      }
+
+      function postMessageToParent(message) {
+        if (!parentOriginParam) return;
+        try {
+          const parentUrl = new URL(parentOriginParam);
+          if (!["http:", "https:"].includes(parentUrl.protocol)) return;
+          window.parent.postMessage(message, parentUrl.origin);
+        } catch (error) {
+          console.warn("Invalid parent origin for widget configuration.");
+        }
+      }
+
+      function closeChatWidget() {
+        if (window.parent !== window) {
+          window.parent.postMessage({ type: "company-chat-widget-close" }, "*");
+        }
+      }
+
+      function setHistoryOpen(isOpen) {
+        $("chatContent").classList.toggle("history-open", isOpen);
+        $("chatShell").classList.toggle("history-open", isOpen);
+        $("historyButton").setAttribute("aria-expanded", String(isOpen));
+        $("historyPanel").setAttribute("aria-hidden", String(!isOpen));
+      }
+
+      async function loadConfiguration() {
+        try {
+          const response = await fetch(API_BASE + "/api/widget/configuration", {
+            headers: { "Accept": "application/json" }
+          });
+          if (!response.ok) throw new Error("Unable to load chatbot configuration.");
+          const data = await response.json();
+          settings = data.widget || {};
+
+          setPrimaryColor(settings.primary_color);
+          $("headerTitle").textContent = safeText(settings.header_title, "Chat with us");
+          $("welcomeLabel").textContent = safeText(settings.agent_name, "Nova");
+          $("welcomeMessage").textContent = safeText(settings.welcome_message, "Hello! How can I help you today?");
+          input.placeholder = safeText(settings.input_placeholder, "Type your message...");
+          $("disclaimer").hidden = settings.show_disclaimer !== true;
+          $("chatFooter").hidden = settings.show_powered_by !== true;
+
+          const logoUrl = safeText(settings.logo_url || settings.logoUrl);
+          if (logoUrl) {
+            const image = document.createElement("img");
+            image.src = logoUrl;
+            image.alt = "";
+            image.referrerPolicy = "no-referrer";
+            image.onerror = () => { $("brandMark").textContent = "✦"; };
+            $("brandMark").replaceChildren(image);
+          }
+
+          notifyParent(settings);
+        } catch (error) {
+          console.error(error);
+          addMessage("Chat settings could not be loaded. Please refresh the page.", "error");
+        }
+      }
+
+      function addMessage(content, role, extra = {}) {
+        const item = { content: String(content ?? ""), role, ...extra };
+        messages.push(item);
+        renderMessage(item);
+        saveCurrentConversation();
+        scrollToBottom();
+      }
+
+      function renderMessage(item) {
+        const bubble = document.createElement("div");
+        bubble.className = "message " + (item.role === "user" ? "user" : item.role === "error" ? "error" : "bot");
+        bubble.textContent = item.content;
+        messagesEl.appendChild(bubble);
+      }
+
+      function renderMessages() {
+        messagesEl.replaceChildren();
+        messages.forEach(renderMessage);
+        renderLeadFormIfNeeded();
+        scrollToBottom();
+      }
+
+      function scrollToBottom() {
+        messagesScroller.scrollTop = messagesScroller.scrollHeight;
+      }
+
+      function setLoading(value) {
+        loading = value;
+        input.disabled = value;
+        sendButton.disabled = value;
+        voiceButton.disabled = value;
+        let indicator = $("typingIndicator");
+        if (value && !indicator) {
+          indicator = document.createElement("div");
+          indicator.id = "typingIndicator";
+          indicator.className = "typing";
+          indicator.textContent = "Thinking...";
+          messagesEl.appendChild(indicator);
+        } else if (!value && indicator) {
+          indicator.remove();
+        }
+        scrollToBottom();
+      }
+
+      function saveCurrentConversation() {
+        try {
+          const existingIndex = history.findIndex((item) => item.session_id === sessionId);
+          const conversation = {
+            session_id: sessionId,
+            title: messages.find((item) => item.role === "user")?.content?.slice(0, 42) || "New chat",
+            last_message: messages[messages.length - 1]?.content || "",
+            updated_at: Date.now(),
+            messages: messages
+          };
+          if (existingIndex >= 0) history[existingIndex] = conversation;
+          else if (messages.length) history.unshift(conversation);
+          history.sort((a, b) => b.updated_at - a.updated_at);
+          history = history.slice(0, 30);
+          localStorage.setItem(storageKey(), JSON.stringify(history));
+        } catch (error) {
+          console.warn("Could not save local chat history.", error);
+        }
+      }
+
+      function loadHistory() {
+        try {
+          const stored = JSON.parse(localStorage.getItem(storageKey()) || "[]");
+          history = Array.isArray(stored) ? stored : [];
+        } catch {
+          history = [];
+        }
+      }
+
+      function renderHistory() {
+        const list = $("historyList");
+        list.replaceChildren();
+        if (!history.length) {
+          const empty = document.createElement("p");
+          empty.className = "history-empty";
+          empty.textContent = "No previous chats yet.";
+          list.appendChild(empty);
+          return;
+        }
+        history.forEach((item) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "history-item" + (item.session_id === sessionId ? " active" : "");
+          const title = document.createElement("strong");
+          title.textContent = item.title || "Previous chat";
+          const last = document.createElement("span");
+          last.textContent = item.last_message || "";
+          button.append(title, last);
+          button.addEventListener("click", () => {
+            sessionId = item.session_id;
+            messages = Array.isArray(item.messages) ? item.messages : [];
+            leadSubmitted = false;
+            renderMessages();
+            setHistoryOpen(false);
+          });
+          list.appendChild(button);
+        });
+      }
+
+      function startNewChat() {
+        if (messages.length) saveCurrentConversation();
+        sessionId = createSessionId();
+        messages = [];
+        leadSubmitted = false;
+        leadSlot.hidden = true;
+        leadSlot.replaceChildren();
+        renderMessages();
+        setHistoryOpen(false);
+        input.focus();
+      }
+
+      async function sendMessage(event) {
+        if (event) event.preventDefault();
+        const question = input.value.trim();
+        if (!question || loading) return;
+
+        addMessage(question, "user");
+        input.value = "";
+        setLoading(true);
+
+        try {
+          const response = await fetch(API_BASE + "/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ question, session_id: sessionId })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const detail = typeof data.detail === "string" ? data.detail : "Unable to generate a response. Please try again.";
+            throw new Error(detail);
+          }
+          if (data.session_id) sessionId = data.session_id;
+          addMessage(data.answer || "I couldn't generate a response. Please try again.", "assistant", {
+            showLeadForm: data.show_lead_form === true
+          });
+          renderLeadFormIfNeeded();
+        } catch (error) {
+          addMessage(error.message || "Something went wrong. Please try again.", "error");
+        } finally {
+          setLoading(false);
+          input.focus();
+        }
+      }
+
+      function renderLeadFormIfNeeded() {
+        const shouldShow = messages.some((item) => item.role === "assistant" && item.showLeadForm === true);
+        if (!shouldShow || leadSubmitted) {
+          leadSlot.hidden = true;
+          leadSlot.replaceChildren();
+          return;
+        }
+        leadSlot.hidden = false;
+        if (leadSlot.dataset.rendered === sessionId) return;
+        leadSlot.dataset.rendered = sessionId;
+
+        const form = document.createElement("form");
+        form.className = "lead-card";
+        form.innerHTML = `
+          <h3>Stay in touch</h3>
+          <p>Please share your details and our team can get back to you.</p>
+          <input name="name" type="text" autocomplete="name" placeholder="Your name" required>
+          <input name="email" type="email" autocomplete="email" placeholder="Email address (optional)">
+          <input name="phone" type="tel" autocomplete="tel" placeholder="Phone number (optional)">
+          <label class="lead-consent"><input name="consent" type="checkbox" required><span>I agree to be contacted about my request.</span></label>
+          <p class="form-error" id="leadError" hidden></p>
+          <button class="primary-button" type="submit">Submit</button>
+        `;
+        form.addEventListener("submit", submitLead);
+        leadSlot.replaceChildren(form);
+      }
+
+      async function submitLead(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const formData = new FormData(form);
+        const name = String(formData.get("name") || "").trim();
+        const email = String(formData.get("email") || "").trim();
+        const phone = String(formData.get("phone") || "").trim();
+        const consent = formData.get("consent") === "on";
+        const errorEl = form.querySelector("#leadError");
+        const submit = form.querySelector("button[type=submit]");
+
+        const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+        const validPhone = phone.replace(/\D/g, "").length >= 7;
+        if (
+          !name ||
+          (email && !validEmail) ||
+          (phone && !validPhone) ||
+          (!validEmail && !validPhone) ||
+          !consent
+        ) {
+          errorEl.textContent = "Enter your name, provide a valid email or phone number, and agree to be contacted.";
+          errorEl.hidden = false;
+          return;
+        }
+
+        submit.disabled = true;
+        submit.textContent = "Submitting...";
+        errorEl.hidden = true;
+
+        try {
+          const response = await fetch(API_BASE + "/api/leads", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ session_id: sessionId, name, email, phone, consent })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const detail = typeof data.detail === "string" ? data.detail : "Unable to submit your details. Please try again.";
+            throw new Error(detail);
+          }
+          leadSubmitted = true;
+          const success = document.createElement("p");
+          success.className = "form-success";
+          success.textContent = "Thanks! Your details have been submitted.";
+          leadSlot.replaceChildren(success);
+        } catch (error) {
+          errorEl.textContent = error.message || "Unable to submit your details. Please try again.";
+          errorEl.hidden = false;
+          submit.disabled = false;
+          submit.textContent = "Submit";
+        }
+      }
+
+      function toggleVoiceInput() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          $("voiceError").textContent = "Voice input is not supported in this browser.";
+          $("voiceError").hidden = false;
+          return;
+        }
+        if (recognition) {
+          recognition.stop();
+          return;
+        }
+        recognition = new SpeechRecognition();
+        recognition.lang = navigator.language || "en-US";
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+          const transcript = event.results?.[0]?.[0]?.transcript;
+          if (transcript) input.value = input.value ? input.value + " " + transcript : transcript;
+        };
+        recognition.onerror = () => {
+          $("voiceError").textContent = "Voice input could not be started.";
+          $("voiceError").hidden = false;
+        };
+        recognition.onend = () => { recognition = null; voiceButton.setAttribute("aria-label", "Start voice input"); };
+        try {
+          recognition.start();
+          $("voiceError").hidden = true;
+          voiceButton.setAttribute("aria-label", "Stop voice input");
+        } catch {
+          recognition = null;
+          $("voiceError").textContent = "Voice input could not be started.";
+          $("voiceError").hidden = false;
+        }
+      }
+
+      $("chatForm").addEventListener("submit", sendMessage);
+      $("historyButton").addEventListener("click", () => {
+        renderHistory();
+        setHistoryOpen(!$("chatContent").classList.contains("history-open"));
+      });
+      $("closeHistoryButton").addEventListener("click", () => setHistoryOpen(false));
+      $("historyBackdrop").addEventListener("click", () => setHistoryOpen(false));
+      $("newChatButton").addEventListener("click", startNewChat);
+      $("closeChatButton").addEventListener("click", closeChatWidget);
+      voiceButton.addEventListener("click", toggleVoiceInput);
+
+      loadHistory();
+      loadConfiguration();
+      renderMessages();
+    })();
+  </script>
+</body>
+</html>
