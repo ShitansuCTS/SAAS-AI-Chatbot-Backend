@@ -17,10 +17,12 @@
   var chatbotId = data.chatbotId || "crushaders-main";
   var path = data.widgetPath || "/widget/frame";
   var color = data.color || "#385c35";
+  var position = data.position === "left" ? "left" : "right";
   var open = false;
 
   var css = [
-    ".cw-root{--cw-color:" + color + ";position:fixed;right:24px;bottom:24px;z-index:2147483000;font-family:system-ui,sans-serif}",
+    ".cw-root{--cw-color:" + color + ";position:fixed;right:24px;bottom:24px;z-index:2147483000;font-family:system-ui,sans-serif;visibility:hidden}",
+    ".cw-root.cw-left{left:24px;right:auto}",
     ".cw-launcher{position:relative;display:grid;place-items:center;width:50px;height:50px;padding:0;border:0;border-radius:50%;",
     "background:var(--cw-color);color:#fff;cursor:pointer;box-shadow:0 6px 20px rgba(15,23,42,.28);",
     "transition:transform .25s cubic-bezier(.22,1,.36,1),box-shadow .25s,opacity .25s}",
@@ -28,8 +30,10 @@
     ".cw-launcher:focus-visible{outline:3px solid #fff;outline-offset:-6px}",
     ".cw-launcher svg{position:absolute;width:26px;height:26px;transition:transform .4s cubic-bezier(.22,1,.36,1),opacity .25s}",
     ".cw-launcher.cw-has-logo{background:#fff}",
-    ".cw-launcher.cw-has-logo svg{display:none}",
+    ".cw-launcher.cw-has-logo .cw-icon-chat{display:none}",
+    ".cw-open .cw-launcher.cw-has-logo{background:var(--cw-color)}",
     ".cw-launcher-logo{width:100%;height:100%;padding:4px;border-radius:50%;object-fit:contain;background:#fff}",
+    ".cw-open .cw-launcher-logo{opacity:0;transform:rotate(-90deg) scale(.5)}",
     ".cw-icon-close{opacity:0;transform:rotate(-90deg) scale(.5)}",
     ".cw-open .cw-icon-chat{opacity:0;transform:rotate(90deg) scale(.5)}",
     ".cw-open .cw-icon-close{opacity:1;transform:none}",
@@ -37,10 +41,12 @@
     "border-radius:5px;overflow:hidden;box-shadow:0 12px 40px rgba(15,23,42,.22),0 0 0 1px rgba(15,23,42,.06);",
     "transform-origin:bottom right;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(18px) scale(.92);",
     "transition:transform .38s cubic-bezier(.22,1,.36,1),opacity .25s ease,visibility 0s linear .38s}",
+    ".cw-root.cw-left .cw-panel{right:auto;left:0;transform-origin:bottom left}",
     ".cw-open .cw-panel{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition-delay:0s}",
     ".cw-panel iframe{display:block;width:100%;height:100%;border:0;background:transparent}",
     "@media (max-width:480px){",
     ".cw-root{right:16px;bottom:16px}",
+    ".cw-root.cw-left{left:16px;right:auto}",
     ".cw-panel{position:fixed;inset:0;width:100%;height:100vh;height:100dvh;border-radius:0;bottom:0;transform-origin:bottom center;transform:translateY(40px)}",
     ".cw-open .cw-launcher{opacity:0;pointer-events:none;transform:scale(.6)}",
     "}",
@@ -52,11 +58,11 @@
   document.head.appendChild(style);
 
   var root = document.createElement("div");
-  root.className = "cw-root";
+  root.className = "cw-root" + (position === "left" ? " cw-left" : "");
   root.innerHTML =
     '<div class="cw-panel" id="cw-panel" role="dialog" aria-label="Chat" aria-hidden="true"></div>' +
     '<button class="cw-launcher" type="button" aria-label="Open chat" aria-expanded="false" aria-controls="cw-panel">' +
-    '' +
+    '<svg class="cw-icon-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>' +
     '<svg class="cw-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>' +
     "</button>";
   document.body.appendChild(root);
@@ -65,20 +71,54 @@
   var launcher = root.querySelector(".cw-launcher");
   var launcherLogo = null;
 
+  function setWidgetPosition(value) {
+    var left = value === "left";
+    var offset = window.matchMedia("(max-width:480px)").matches ? "16px" : "24px";
+    root.classList.toggle("cw-left", left);
+    root.style.setProperty("left", left ? offset : "auto", "important");
+    root.style.setProperty("right", left ? "auto" : offset, "important");
+  }
+
+  function showLauncher() {
+    root.style.visibility = "visible";
+  }
+
+  setWidgetPosition(position);
+  window.addEventListener("resize", function () {
+    setWidgetPosition(root.classList.contains("cw-left") ? "left" : "right");
+  });
+
   function setLauncherLogo(url) {
     if (launcherLogo) launcherLogo.remove();
     launcherLogo = null;
     launcher.classList.remove("cw-has-logo");
-    if (typeof url !== "string" || !url.trim()) return;
+    if (typeof url !== "string" || !url.trim()) {
+      showLauncher();
+      return;
+    }
 
     var image = document.createElement("img");
     image.className = "cw-launcher-logo";
     image.alt = "";
     image.referrerPolicy = "no-referrer";
+    var logoLoadTimeout = window.setTimeout(function () {
+      if (launcherLogo === image) {
+        image.remove();
+        launcherLogo = null;
+        launcher.classList.remove("cw-has-logo");
+        showLauncher();
+      }
+    }, 3000);
     image.onerror = function () {
+      window.clearTimeout(logoLoadTimeout);
       image.remove();
       launcherLogo = null;
       launcher.classList.remove("cw-has-logo");
+      showLauncher();
+    };
+    image.onload = function () {
+      window.clearTimeout(logoLoadTimeout);
+      showLauncher();
     };
     image.src = url;
     launcherLogo = image;
@@ -99,7 +139,7 @@
     launcher.setAttribute("aria-expanded", String(open));
     launcher.setAttribute("aria-label", open ? "Close chat" : "Open chat");
     panel.setAttribute("aria-hidden", String(!open));
-    if (open) { try { iframe.contentWindow.focus(); } catch (e) {} }
+    if (open) { try { iframe.contentWindow.focus(); } catch (e) { } }
     else launcher.focus({ preventScroll: true });
   }
 
@@ -107,12 +147,18 @@
 
   window.addEventListener("message", function (event) {
     if (event.origin !== host || event.source !== iframe.contentWindow) return;
+
     var msg = event.data || {};
+
     if (msg.type === "company-chat-widget-config" && msg.widget) {
       if (typeof msg.widget.primary_color === "string") {
         root.style.setProperty("--cw-color", msg.widget.primary_color);
       }
+
+      setWidgetPosition(msg.widget.position === "left" ? "left" : "right");
+
       setLauncherLogo(msg.widget.logo_url);
+
     } else if (msg.type === "company-chat-widget-close") {
       setOpen(false);
     }

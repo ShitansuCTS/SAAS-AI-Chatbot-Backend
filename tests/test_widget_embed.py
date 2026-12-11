@@ -74,7 +74,10 @@ class WidgetEmbedTests(unittest.TestCase):
         self.assertIn("new URL(script.src).origin", response.text)
         self.assertIn("/widget/frame", response.text)
         self.assertIn("setLauncherLogo(msg.widget.logo_url)", response.text)
-        self.assertIn('".cw-launcher.cw-has-logo svg{display:none}"', response.text)
+        self.assertIn('".cw-root{--cw-color:" + color + ";position:fixed;right:24px;bottom:24px;z-index:2147483000;font-family:system-ui,sans-serif;visibility:hidden}"', response.text)
+        self.assertIn('root.style.setProperty("left", left ? offset : "auto", "important")', response.text)
+        self.assertIn('root.style.setProperty("right", left ? "auto" : offset, "important")', response.text)
+        self.assertIn('var offset = window.matchMedia("(max-width:480px)").matches ? "16px" : "24px"', response.text)
         self.assertIn("width:50px;height:50px", response.text)
         self.assertNotIn("localhost:8000", response.text)
 
