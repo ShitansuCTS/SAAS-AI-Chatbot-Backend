@@ -81,18 +81,18 @@ button { -webkit-tap-highlight-color: transparent; }
 .welcome-label { margin: 0 0 6px 6px; color: #374151; font-size: 14px; }
 
 .message {
-  max-width: 86%; padding: 12px 16px; border-radius: 20px;
-  font-size: 15px; line-height: 1.5; overflow-wrap: anywhere;
+  max-width: 86%; padding: 12px 16px; border-radius: 5px;
+  font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
   white-space: pre-wrap;
   animation: msg-in .35s var(--ease) both;
 }
 .welcome .message { animation: none; }
 .message.bot {
-  align-self: flex-start; border-bottom-left-radius: 6px;
+  align-self: flex-start; border-bottom-left-radius: 1px;
   background: var(--surface-muted); color: #111827;
 }
 .message.user {
-  align-self: flex-end; border-bottom-right-radius: 6px;
+  align-self: flex-end; border-bottom-right-radius: 1px;
   background: var(--primary); color: #fff;
 }
 .message.error {
@@ -276,3 +276,6 @@ button:disabled { cursor: wait; opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+
+
