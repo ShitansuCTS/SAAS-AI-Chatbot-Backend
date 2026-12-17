@@ -17,6 +17,7 @@ class ChatResponse(BaseModel):
     answer: str
     session_id: str
     show_lead_form: bool = False
+    suggested_questions: list[str] = []
 
  
 class ChatSessionSummary(BaseModel):

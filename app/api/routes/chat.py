@@ -27,7 +27,9 @@ def chat(request: ChatRequest):
         return ChatResponse(
             answer=result["answer"],
             session_id=request.session_id,
-            show_lead_form=result["show_lead_form"]
+            show_lead_form=result["show_lead_form"],
+            suggested_questions=result["suggested_questions"]
+
         )
 
     except HTTPException:
