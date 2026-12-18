@@ -238,6 +238,20 @@ def save_lead(
 
     return lead_id
 
+def has_submitted_lead(session_id: str) -> bool:
+    with get_db_connection() as connection:
+        with connection.cursor() as cursor:
+            #this function does not modify or delete any lead data
+            cursor.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM leads
+                    WHERE session_id = %s
+                    AND consent = TRUE  
+                );
+            """, (session_id,))
+
+            return cursor.fetchone()[0]
 
 def list_leads(limit: int = 50, offset: int = 0):
     with get_db_connection() as connection:

@@ -10,8 +10,6 @@ from app.services.chat.llm_services import (
 from app.memory.chat_memory import (
     get_chat_history,
     save_chat_message,
-    get_lead_capture_status,
-    mark_lead_form_shown
 )
 from app.memory.company_configuration import get_company_configuration
 # Minimum similarity score for retrieved chunks.
@@ -257,7 +255,7 @@ Content:
 
     return "\n\n".join(relevant_chunks)
 
-# here it orchestrates the entire process of generating a response to a user's question, including retrieving context, generating an answer, detecting lead intent, and saving the conversation.
+# here it orchestrates the entire process of generating a response to a user's question, including retrieving context, generating an answer, and saving the conversation.
 def generate_rag_answer(question: str, session_id: str):
     settings = get_company_configuration()["settings"]
     company_name = settings["company_name"]
@@ -270,7 +268,7 @@ def generate_rag_answer(question: str, session_id: str):
     # 2. Retrieve relevant company information
     context = retrieve_context(question)
 
-    # 4. Generate answer AND detect lead intent in one Groq call
+# 3. Generate the answer and suggested questions
     llm_result = generate_answer(
         question,
         context,
@@ -280,54 +278,33 @@ def generate_rag_answer(question: str, session_id: str):
         system_prompt=system_prompt,
     )
 
-    # Extract the answer and lead classification
-    # Because now we need to receive two results from one LLM call instead of making separate calls.
+    # Extract answer and suggested questions
     if isinstance(llm_result, dict):
-        answer = llm_result.get("answer")
+       answer = llm_result.get("answer")
 
-        is_potential_lead = (
-            llm_result.get("is_potential_lead") is True
-        )
+       suggested_questions = llm_result.get(
+        "suggested_questions", []
+       )
 
-        suggested_questions = llm_result.get(
-            "suggested_questions", []
-        )
+       if not isinstance(suggested_questions, list):
+         suggested_questions = []
 
-        if not isinstance(suggested_questions, list):
-            suggested_questions = []
-
-        suggested_questions = [
-            item.strip()
-            for item in suggested_questions
-            if isinstance(item, str) and item.strip()
-        ][:3]
+       suggested_questions = [
+        item.strip()
+        for item in suggested_questions
+        if isinstance(item, str) and item.strip()
+       ][:3]
 
     else:
-        answer = llm_result
-        is_potential_lead = False
-        suggested_questions = []
+      answer = llm_result
+      suggested_questions = []
 
     # 5. Use fallback if the LLM cannot answer
     if answer is None or not isinstance(answer, str) or not answer.strip():
       answer = build_fallback_response(settings)
       suggested_questions = []
 
-    # 4. Check whether the lead form was already shown
-    lead_status = get_lead_capture_status(session_id)
-
-    show_lead_form = False #lead form should not displayed here by default
-
-    # 7. Show the lead form only when appropriate
-    print("LLM lead intent:", is_potential_lead)
-    print("Lead form status:", lead_status)
-    
-    if lead_status == "not_shown" and is_potential_lead:
-
-        show_lead_form = True
-
-        mark_lead_form_shown(session_id)
-        
-    print("DEBUG - Final show_lead_form:", show_lead_form)
+    show_lead_form = False
 
     # 8. Save the conversation
     save_chat_message(session_id, question, answer)

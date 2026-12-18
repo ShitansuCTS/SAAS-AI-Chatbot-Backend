@@ -5,6 +5,8 @@ from fastapi import APIRouter, HTTPException, Query
 from app.memory.chat_memory import (
     get_chat_session_messages,
     list_chat_sessions,
+    has_submitted_lead,
+
 )
 from app.models.chat_models import (
     ChatRequest,
@@ -22,12 +24,17 @@ router = APIRouter(prefix="/api", tags=["chat"])
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
+        if not has_submitted_lead(request.session_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Please submit the lead form before starting the chat."
+        )
         result = generate_rag_answer(request.question, request.session_id)
 
         return ChatResponse(
             answer=result["answer"],
             session_id=request.session_id,
-            show_lead_form=result["show_lead_form"],
+            # show_lead_form=result["show_lead_form"],
             suggested_questions=result["suggested_questions"]
 
         )
