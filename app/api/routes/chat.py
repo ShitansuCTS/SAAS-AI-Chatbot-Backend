@@ -38,7 +38,8 @@ def chat(request: ChatRequest):
             answer=result["answer"],
             session_id=request.session_id,
             # show_lead_form=result["show_lead_form"],
-            suggested_questions=result["suggested_questions"]
+            suggested_questions=result["suggested_questions"],
+            sources=result["sources"]        # This connects the source URLs collected in rag_service.py to your API response.
 
         )
 

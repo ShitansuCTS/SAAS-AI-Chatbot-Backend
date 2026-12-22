@@ -156,11 +156,24 @@ Return only a valid JSON object with these four fields:
         "Relevant follow-up question 1",
         "Relevant follow-up question 2",
         "Relevant follow-up question 3"
-    ]
+    ],
+    "source_url": ""
 }}
 
-SUGGESTED QUESTIONS — STRICT VISITOR PERSPECTIVE
+SOURCE URL RULES:
+1. Return only ONE source URL that directly supports the answer.
+2. The URL must be copied exactly from the Reference field
+   of the retrieved context.
+3. Do not invent or modify URLs.
+4. For greetings, thanks, goodbyes, and casual pleasantries,
+   return an empty string.
+5. If the answer does not use verified company information,
+   return an empty string.
+6. If no retrieved source directly supports the answer,
+   return an empty string.
+7. Never select a URL merely because it appears in the context.
 
+SUGGESTED QUESTIONS — STRICT VISITOR PERSPECTIVE
 Your task is to generate up to 3 relevant follow-up questions that the VISITOR might naturally ask Nova next.
 
 1. STRICT VISITOR PERSPECTIVE
@@ -260,6 +273,13 @@ Return suggested_questions as an array of strings.
 
     # Get suggested questions for the visitor
     suggested_questions = result.get("suggested_questions", [])
+    
+    source_url = result.get("source_url", "")
+
+    if not isinstance(source_url, str):
+      source_url = ""
+
+    source_url = source_url.strip()
 
     if not isinstance(suggested_questions, list):
         suggested_questions = []
@@ -272,5 +292,6 @@ Return suggested_questions as an array of strings.
 
     return {
         "answer": answer,
-        "suggested_questions": suggested_questions
+        "suggested_questions": suggested_questions,
+        "source_url": source_url
     }

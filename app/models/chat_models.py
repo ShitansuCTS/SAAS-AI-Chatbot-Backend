@@ -17,13 +17,16 @@ class ChatRequest(BaseModel):
         max_length=255,
         description="Persistent widget visitor ID used to verify lead submission."
     )
-
+class ChatSource(BaseModel):
+    title: str
+    url: HttpUrl
 
 class ChatResponse(BaseModel):
     answer: str
     session_id: str
     show_lead_form: bool = False
-    suggested_questions: list[str] = []
+    suggested_questions: list[str] = Field(default_factory=list)
+    sources: list[ChatSource] = Field(default_factory=list)
 
  
 class ChatSessionSummary(BaseModel):

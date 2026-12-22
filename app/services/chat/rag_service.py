@@ -88,31 +88,11 @@ def retrieve_context(question: str):
     vector_store = get_vector_store()
     client = get_qdrant_client()
 
-    print("\n" + "=" * 65)
-    print("                    NOVA - RAG RETRIEVAL")
-    print("=" * 65)
-    print(f"Question: {question}")
-
     # 1. Semantic search
     semantic_results = vector_store.similarity_search_with_score(
         question,
         k=5
     )
-
-    print("\n[1] SEMANTIC SEARCH (Cosine Similarity)")
-    print("-" * 65)
-    print(f"{'Rank':<7}{'Cosine Score':<18}{'Chunk':<10}Page Title")
-    print("-" * 65)
-
-    for rank, (document, score) in enumerate(semantic_results, 1):
-        title = document.metadata.get("title", "Untitled")
-        chunk = document.metadata.get("chunk_index", "-")
-        status = "Accepted" if score >= MIN_SEMANTIC_SCORE else "Filtered"
-
-        print(
-            f"{rank:<7}{score:<18.6f}{str(chunk):<10}"
-            f"{title[:35]} ({status})"
-        )
 
     # Filter weak semantic matches
     semantic_results = [
@@ -121,26 +101,8 @@ def retrieve_context(question: str):
         if score >= MIN_SEMANTIC_SCORE
     ]
 
-    print("-" * 65)
-    print(f"Accepted semantic results: {len(semantic_results)} / 5")
-
     if not semantic_results:
-        print("[RAG] No semantic results found.")
-        print("=" * 65)
-        return ""
-
-    best_score = semantic_results[0][1]
-    print(f"Best semantic similarity: {best_score:.6f}")
-
-    if best_score < MIN_SEMANTIC_SCORE:
-        print("[RAG] Relevance too low. Rejecting retrieved context.")
-        print("=" * 65)
-        return ""
-
-    if not semantic_results:
-        print("[RAG] Skipping keyword search because semantic relevance is too low.")
-        print("=" * 65)
-        return ""
+      return "", []
 
     # 2. Full-text keyword search
     keyword_results, _ = client.scroll(
@@ -160,21 +122,6 @@ def retrieve_context(question: str):
         with_vectors=False
     )
 
-    print("\n[2] KEYWORD SEARCH")
-    print("-" * 65)
-    print(f"{'Rank':<7}{'Chunk':<10}Page Title")
-    print("-" * 65)
-
-    for rank, point in enumerate(keyword_results, 1):
-        metadata = point.payload.get("metadata", {})
-        title = metadata.get("title", "Untitled")
-        chunk = metadata.get("chunk_index", "-")
-
-        print(f"{rank:<7}{str(chunk):<10}{title[:45]}")
-
-    print("-" * 65)
-    print(f"Keyword results: {len(keyword_results)}")
-
     # 3. Reciprocal Rank Fusion
     rrf_scores = {}
     documents = {}
@@ -186,11 +133,6 @@ def retrieve_context(question: str):
             rrf_scores.get(point_id, 0) + 1 / (60 + rank)
         )
         documents[point_id] = document
-
-    semantic_ids = {
-        document.metadata.get("_id")
-        for document, score in semantic_results
-    }
 
     for rank, point in enumerate(keyword_results, 1):
         point_id = str(point.id)
@@ -216,26 +158,14 @@ def retrieve_context(question: str):
         reverse=True
     )[:5]
 
-    print("\n[3] FINAL RRF RANKING")
-    print("-" * 65)
-    print(f"{'Rank':<7}{'RRF Score':<18}{'Chunk':<10}Page Title")
-    print("-" * 65)
-
     relevant_chunks = []
+    sources = []
+    seen_urls = set()
 
-    for rank, point_id in enumerate(ranked_ids, 1):
+    for point_id in ranked_ids:
         document = documents[point_id]
-        score = rrf_scores[point_id]
-
         title = document.metadata.get("title", "Untitled")
-        chunk = document.metadata.get("chunk_index", "-")
-
-        print(
-            f"{rank:<7}{score:<18.8f}{str(chunk):<10}"
-            f"{title[:35]}"
-        )
-
-        source = document.metadata.get("source", "Unknown source")
+        source = document.metadata.get("source", "")
 
         relevant_chunks.append(f"""
 Source: {title}
@@ -245,15 +175,18 @@ Content:
 {document.page_content}
 """)
 
-    print("-" * 65)
-    print(
-        f"SUMMARY: Semantic={len(semantic_results)} | "
-        f"Keyword={len(keyword_results)} | "
-        f"Final={len(ranked_ids)}"
-    )
-    print("=" * 65 + "\n")
-
-    return "\n\n".join(relevant_chunks)
+        # Collect unique website URLs
+        if (
+            isinstance(source, str)
+            and source.startswith(("http://", "https://"))
+            and source not in seen_urls
+        ):
+         sources.append({
+        "title": title,
+        "url": source
+        })  
+        seen_urls.add(source)
+    return "\n\n".join(relevant_chunks), sources
 
 # here it orchestrates the entire process of generating a response to a user's question, including retrieving context, generating an answer, and saving the conversation.
 def generate_rag_answer(question: str, session_id: str):
@@ -266,7 +199,7 @@ def generate_rag_answer(question: str, session_id: str):
     history = get_chat_history(session_id)
 
     # 2. Retrieve relevant company information
-    context = retrieve_context(question)
+    context, sources = retrieve_context(question)
 
 # 3. Generate the answer and suggested questions
     llm_result = generate_answer(
@@ -298,11 +231,37 @@ def generate_rag_answer(question: str, session_id: str):
     else:
       answer = llm_result
       suggested_questions = []
+      
+    source_url = (
+    llm_result.get("source_url", "")
+    if isinstance(llm_result, dict)
+    else ""
+)
+    print("LLM SELECTED SOURCE:", source_url)
+    print("RETRIEVED SOURCES:", sources)
+
+# Validate that the selected URL was actually retrieved
+    if (
+     isinstance(source_url, str)
+     and source_url.strip()
+     and any(item["url"] == source_url.strip() for item in sources)
+    ):
+     sources = [
+        item for item in sources
+        if item["url"] == source_url.strip()
+    ][:1]
+    else:
+     sources = []
 
     # 5. Use fallback if the LLM cannot answer
     if answer is None or not isinstance(answer, str) or not answer.strip():
-      answer = build_fallback_response(settings)
-      suggested_questions = []
+       answer = build_fallback_response(settings)
+       suggested_questions = []
+       sources = []
+
+# Do not return retrieved sources for greetings or empty context
+    if not context.strip():
+        sources = []
 
     show_lead_form = False
 
@@ -313,5 +272,6 @@ def generate_rag_answer(question: str, session_id: str):
     return {
     "answer": answer,
     "show_lead_form": show_lead_form,
-    "suggested_questions": suggested_questions
+    "suggested_questions": suggested_questions,
+    "sources": sources
 }
