@@ -24,7 +24,10 @@ router = APIRouter(prefix="/api", tags=["chat"])
 @router.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     try:
-        if not has_submitted_lead(request.session_id):
+        if not has_submitted_lead(
+            request.session_id,
+            visitor_id=request.visitor_id,
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="Please submit the lead form before starting the chat."

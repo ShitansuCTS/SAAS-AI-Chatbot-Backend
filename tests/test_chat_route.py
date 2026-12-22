@@ -12,11 +12,17 @@ class ChatRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
+    @patch("app.api.routes.chat.has_submitted_lead", return_value=True)
     @patch("app.api.routes.chat.generate_rag_answer")
-    def test_chat_generates_session_id_when_omitted(self, generate_rag_answer):
+    def test_chat_generates_session_id_when_omitted(
+        self,
+        generate_rag_answer,
+        has_submitted_lead,
+    ):
         generate_rag_answer.return_value = {
             "answer": "Hello!",
             "show_lead_form": False,
+            "suggested_questions": [],
         }
 
         response = self.client.post(
@@ -33,12 +39,22 @@ class ChatRouteTests(unittest.TestCase):
             "Hello",
             body["session_id"],
         )
+        has_submitted_lead.assert_called_once_with(
+            body["session_id"],
+            visitor_id=None,
+        )
 
+    @patch("app.api.routes.chat.has_submitted_lead", return_value=True)
     @patch("app.api.routes.chat.generate_rag_answer")
-    def test_chat_reuses_provided_session_id(self, generate_rag_answer):
+    def test_chat_reuses_provided_session_id(
+        self,
+        generate_rag_answer,
+        has_submitted_lead,
+    ):
         generate_rag_answer.return_value = {
             "answer": "Welcome back!",
             "show_lead_form": False,
+            "suggested_questions": [],
         }
 
         response = self.client.post(
@@ -52,6 +68,62 @@ class ChatRouteTests(unittest.TestCase):
             "Hi again",
             "existing-session",
         )
+        has_submitted_lead.assert_called_once_with(
+            "existing-session",
+            visitor_id=None,
+        )
+
+    @patch("app.api.routes.chat.generate_rag_answer")
+    @patch("app.api.routes.chat.has_submitted_lead", return_value=False)
+    def test_chat_requires_lead_submission_for_visitor(
+        self,
+        has_submitted_lead,
+        generate_rag_answer,
+    ):
+        response = self.client.post(
+            "/api/chat",
+            json={
+                "question": "Hello",
+                "session_id": "session-1",
+                "visitor_id": "visitor-1",
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+        has_submitted_lead.assert_called_once_with(
+            "session-1",
+            visitor_id="visitor-1",
+        )
+        generate_rag_answer.assert_not_called()
+
+    @patch("app.api.routes.chat.has_submitted_lead", return_value=True)
+    @patch("app.api.routes.chat.generate_rag_answer")
+    def test_chat_uses_visitor_id_for_existing_lead(
+        self,
+        generate_rag_answer,
+        has_submitted_lead,
+    ):
+        generate_rag_answer.return_value = {
+            "answer": "Welcome back!",
+            "show_lead_form": False,
+            "suggested_questions": [],
+        }
+
+        response = self.client.post(
+            "/api/chat",
+            json={
+                "question": "Hello",
+                "session_id": "new-session",
+                "visitor_id": "visitor-1",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        has_submitted_lead.assert_called_once_with(
+            "new-session",
+            visitor_id="visitor-1",
+        )
+        generate_rag_answer.assert_called_once_with("Hello", "new-session")
 
     @patch("app.api.routes.chat.list_chat_sessions")
     def test_lists_chat_sessions_with_pagination(self, list_chat_sessions):

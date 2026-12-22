@@ -11,6 +11,12 @@ class ChatRequest(BaseModel):
         default_factory=lambda: str(uuid4()),
         description="Reuse this ID to continue the same chat session."
     )
+    visitor_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Persistent widget visitor ID used to verify lead submission."
+    )
 
 
 class ChatResponse(BaseModel):
@@ -50,10 +56,15 @@ class AdminLoginRequest(BaseModel):
     password: str
 class LeadSubmissionRequest(BaseModel):
     session_id: str
+    visitor_id: str | None = Field(default=None, min_length=1, max_length=255)
     name: str
     email: str | None = None
     phone: str | None = None
     consent: bool
+
+
+class LeadStatusResponse(BaseModel):
+    has_submitted_lead: bool
 
 
 class LeadResponse(BaseModel):

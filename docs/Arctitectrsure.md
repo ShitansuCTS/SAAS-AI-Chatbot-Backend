@@ -59,6 +59,7 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 |---|---|
 | `GET /api/health` | Returns `{"status":"healthy"}`. This is a simple process check, not a check of every dependency. |
 | `POST /api/chat` | Retrieves company context, generates a response, stores the conversation, and may signal that the lead form should be shown. |
+| `GET /api/leads/status?visitor_id=...` | Checks whether a visitor has already submitted a consented lead. |
 | `GET /api/chat/sessions` | Lists chat sessions ordered by most recently active, with pagination and preview fields. |
 | `GET /api/chat/sessions/{session_id}` | Returns every saved question-and-answer exchange in one chat session. |
 | `POST /api/admin/login` | Compares the submitted password with `ADMIN_PASSWORD`. It does not issue a login token or create a persistent authenticated session. |
@@ -73,7 +74,7 @@ The OpenAPI JSON is at `http://localhost:8000/api/openapi.json`.
 | `PATCH /api/admin/company-configuration` | Validates and updates one or more company settings in PostgreSQL. |
 | `GET /api/widget/configuration` | Public, safe-to-expose widget appearance settings only. |
 
-All fifteen route paths are registered by `app/main.py`, but each route implementation
+All eighteen API/widget route operations are registered by `app/main.py`, but each route implementation
 lives in its own file under `app/api/routes/`.
 
 The Chats page can request `GET /api/chat/sessions?limit=50&offset=0` to populate
@@ -89,12 +90,22 @@ Request:
 ```json
 {
   "question": "What services does the company offer?",
-  "session_id": "optional-chat-session-id"
+  "session_id": "optional-chat-session-id",
+  "visitor_id": "persistent-widget-visitor-id"
 }
 ```
 
 If `session_id` is omitted, the API model generates a UUID. The response includes
 that ID; the frontend should keep sending it to continue the same conversation.
+The widget stores `visitor_id` separately in local storage and sends it with
+chat and lead requests. It creates a fresh `session_id` for a new conversation.
+`visitor_id` is optional for backward compatibility with existing API clients;
+when supplied, chat access is checked against that visitor's consented lead.
+
+The widget checks `GET /api/leads/status?visitor_id=...` on load. New visitors
+see the lead form immediately, and chat input, send, and voice controls remain
+disabled until `POST /api/leads` succeeds. Returning visitors with an existing
+consented lead skip the form.
 
 Response shape:
 
@@ -102,7 +113,8 @@ Response shape:
 {
   "answer": "The assistant's response",
   "session_id": "chat-session-id",
-  "show_lead_form": false
+  "show_lead_form": false,
+  "suggested_questions": []
 }
 ```
 
@@ -111,6 +123,7 @@ Response shape:
 ```json
 {
   "session_id": "chat-session-id",
+  "visitor_id": "persistent-widget-visitor-id",
   "name": "Customer Name",
   "email": "customer@example.com",
   "phone": null,
@@ -119,6 +132,18 @@ Response shape:
 ```
 
 At least one of `email` or `phone` and explicit consent are required.
+`visitor_id` is optional for older clients. With a visitor ID, a single lead
+record is created or updated for that visitor across separate chat sessions.
+
+### Safe lead-table migration
+
+`initialize_leads_table()` applies an idempotent startup migration that adds a
+nullable `visitor_id` column and a partial unique index for non-null visitor IDs.
+Existing lead records remain unchanged with `visitor_id = NULL`; no records are
+deleted. Those historical rows cannot be associated with a newly generated
+browser visitor ID because no visitor identity was recorded previously; such
+visitors may need to submit the pre-chat form once after this change. Requests
+from older clients continue to use the existing session-based lead behavior.
 
 ### Source-list response
 
@@ -200,8 +225,10 @@ The backend serves the standalone JavaScript loader and isolated chat frame:
 
 The loader derives the API origin from its own script URL and creates a
 responsive iframe. The iframe fetches public appearance settings, sends
-questions to the existing `POST /api/chat` endpoint, and uses the existing
-`POST /api/leads` endpoint if chat requests a lead form. The single-company
+questions to the existing `POST /api/chat` endpoint. New visitors first see a
+separate lead-capture screen and submit through `POST /api/leads`; returning
+visitors are checked through `GET /api/leads/status` and enter the chat directly.
+The lead screen is not rendered inside the conversation. The single-company
 backend currently supports one configuration; `chatbot_id` is accepted for
 embed compatibility and does not select a tenant. The embed host must serve
 this script over HTTPS in production.
@@ -231,11 +258,11 @@ When the frontend calls `POST /api/chat`:
 5. The LLM service sends the question, retrieved context, and conversation
    history to Groq. The configured prompt instructs the assistant to answer
    Crushaders Tech questions and not invent unsupported company facts.
-6. If the lead form has not already been shown for the session, the service asks
-   Groq to classify whether the latest conversation shows buying intent. If so,
-   it marks the lead form as shown in PostgreSQL.
+6. The RAG service may classify lead intent and maintain its legacy per-session
+   lead-capture state. The required pre-chat lead screen is separate and has
+   already been completed before a visitor can reach this chat endpoint.
 7. The question and answer are saved to PostgreSQL.
-8. The route returns the answer, session ID, and `show_lead_form` flag.
+8. The route returns the answer, session ID, and suggested questions.
 
 The separate `POST /api/leads` endpoint saves the visitor's details after they
 submit the form. It does not automatically extract form details from the chat.

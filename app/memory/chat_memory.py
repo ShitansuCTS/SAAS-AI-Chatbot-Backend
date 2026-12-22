@@ -156,6 +156,10 @@ def initialize_leads_table():
                );
        """)
             cursor.execute("""
+               ALTER TABLE leads
+               ADD COLUMN IF NOT EXISTS visitor_id VARCHAR(255);
+            """)
+            cursor.execute("""
                 CREATE TABLE IF NOT EXISTS lead_capture_state (
                     session_id VARCHAR(255) PRIMARY KEY,
                     status VARCHAR(50) NOT NULL DEFAULT 'not_shown',
@@ -167,6 +171,11 @@ def initialize_leads_table():
                 CREATE INDEX IF NOT EXISTS idx_leads_session
                 ON leads (session_id);
             """)
+            cursor.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_visitor_id_unique
+                ON leads (visitor_id)
+                WHERE visitor_id IS NOT NULL;
+            """)
             
 
 def save_lead(
@@ -174,7 +183,8 @@ def save_lead(
     name: str,
     email: str = None,
     phone: str = None,
-    consent: bool = False
+    consent: bool = False,
+    visitor_id: str | None = None,
 ):
     if not consent:
         raise ValueError("Customer consent is required to save a lead.")
@@ -187,6 +197,30 @@ def save_lead(
 
     with get_db_connection() as connection:
         with connection.cursor() as cursor:
+            if visitor_id is not None:
+                cursor.execute("""
+                    INSERT INTO leads (
+                        session_id, visitor_id, name, email, phone, consent
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (visitor_id)
+                    WHERE visitor_id IS NOT NULL
+                    DO UPDATE SET
+                        session_id = EXCLUDED.session_id,
+                        name = EXCLUDED.name,
+                        email = EXCLUDED.email,
+                        phone = EXCLUDED.phone,
+                        consent = EXCLUDED.consent
+                    RETURNING id;
+                """, (
+                    session_id,
+                    visitor_id,
+                    name,
+                    email,
+                    phone,
+                    consent,
+                ))
+                return cursor.fetchone()[0]
 
             cursor.execute("""
                 SELECT id
@@ -238,18 +272,34 @@ def save_lead(
 
     return lead_id
 
-def has_submitted_lead(session_id: str) -> bool:
+def has_submitted_lead(
+    session_id: str | None = None,
+    *,
+    visitor_id: str | None = None,
+) -> bool:
+    if visitor_id is None and session_id is None:
+        raise ValueError("A visitor ID or session ID is required.")
+
     with get_db_connection() as connection:
         with connection.cursor() as cursor:
-            #this function does not modify or delete any lead data
-            cursor.execute("""
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM leads
-                    WHERE session_id = %s
-                    AND consent = TRUE  
-                );
-            """, (session_id,))
+            if visitor_id is not None:
+                cursor.execute("""
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM leads
+                        WHERE visitor_id = %s
+                        AND consent = TRUE
+                    );
+                """, (visitor_id,))
+            else:
+                cursor.execute("""
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM leads
+                        WHERE session_id = %s
+                        AND consent = TRUE
+                    );
+                """, (session_id,))
 
             return cursor.fetchone()[0]
 
