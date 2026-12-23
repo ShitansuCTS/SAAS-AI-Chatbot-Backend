@@ -12,6 +12,7 @@ DEFAULT_WIDGET_SETTINGS = {
     "position": "right",
     "header_title": "Nova",
     "welcome_message": "Hi! How can I help you today?",
+    "starter_questions": ["What services do you offer?", "How can I contact your team?"],
     "input_placeholder": "Type your message...",
     "show_disclaimer": True,
     "show_powered_by": True,
@@ -281,6 +282,68 @@ class CompanyConfigurationRouteTests(unittest.TestCase):
             }
         })
 
+    @patch("app.api.routes.admin.update_company_configuration")
+    def test_patches_both_starter_questions_and_returns_them(self, update_configuration):
+        updated_questions = ["What services do you offer?", "How can I contact you?"]
+        update_configuration.return_value = {
+            "settings": {
+                "company_name": "Acme Studio",
+                "agent_name": "Ava",
+                "widget": {
+                    **DEFAULT_WIDGET_SETTINGS,
+                    "starter_questions": updated_questions,
+                },
+            },
+            "updated_at": datetime(2026, 12, 5, tzinfo=timezone.utc),
+        }
+
+        response = self.client.patch(
+            "/api/admin/company-configuration",
+            json={
+                "settings": {
+                    "widget": {
+                        "starter_questions": [
+                            "  What services do you offer?  ",
+                            " How can I contact you? ",
+                        ]
+                    }
+                }
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["settings"]["widget"]["starter_questions"],
+            updated_questions,
+        )
+        self.assertEqual(
+            response.json()["settings"]["widget"]["welcome_message"],
+            DEFAULT_WIDGET_SETTINGS["welcome_message"],
+        )
+        update_configuration.assert_called_once_with({
+            "widget": {"starter_questions": updated_questions},
+        })
+
+    def test_rejects_starter_questions_unless_exactly_two_nonblank_values(self):
+        invalid_values = [
+            [],
+            ["Only one question"],
+            ["One", "Two", "Three"],
+            ["A valid question", "   "],
+            ["A" * 121, "Another valid question"],
+        ]
+
+        for questions in invalid_values:
+            with self.subTest(questions=questions):
+                response = self.client.patch(
+                    "/api/admin/company-configuration",
+                    json={
+                        "settings": {
+                            "widget": {"starter_questions": questions}
+                        }
+                    },
+                )
+                self.assertEqual(response.status_code, 422)
     def test_rejects_invalid_widget_settings(self):
         invalid_color = self.client.patch(
             "/api/admin/company-configuration",

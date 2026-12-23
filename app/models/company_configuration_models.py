@@ -26,6 +26,11 @@ class WidgetSettingsPatch(BaseModel):
         min_length=1,
         max_length=500,
     )
+    starter_questions: list[str] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=2,
+    )
     input_placeholder: str | None = Field(
         default=None,
         min_length=1,
@@ -47,6 +52,21 @@ class WidgetSettingsPatch(BaseModel):
         if not value:
             raise ValueError("Widget text settings must not be blank.")
         return value
+
+    @field_validator("starter_questions")
+    @classmethod
+    def validate_starter_questions(
+        cls,
+        value: list[str] | None,
+    ) -> list[str] | None:
+        if value is None:
+            raise ValueError("Starter questions cannot be null.")
+        questions = [question.strip() for question in value]
+        if any(not question for question in questions):
+            raise ValueError("Starter questions must not be blank.")
+        if any(len(question) > 120 for question in questions):
+            raise ValueError("Starter questions must be 120 characters or fewer.")
+        return questions
 
     @model_validator(mode="after")
     def require_widget_setting(self):
@@ -155,6 +175,12 @@ class WidgetSettingsResponse(BaseModel):
     position: Literal["left", "right"]
     header_title: str
     welcome_message: str
+    starter_questions: list[str] = Field(
+        default_factory=lambda: [
+            "What services do you offer?",
+            "How can I contact your team?",
+        ]
+    )
     input_placeholder: str
     show_disclaimer: bool
     show_powered_by: bool

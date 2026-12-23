@@ -13,8 +13,8 @@ from bs4 import BeautifulSoup
 
 logger = logging.getLogger(__name__)
 
-MAX_PAGES = 20
-DEFAULT_MAX_PAGES = 10
+MAX_PAGES = 50
+DEFAULT_MAX_PAGES = 50
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_LINKS_PER_PAGE = 500
 MAX_QUEUED_URLS = 500

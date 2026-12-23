@@ -256,7 +256,7 @@ def generate_rag_answer(question: str, session_id: str):
     # 5. Use fallback if the LLM cannot answer
     if answer is None or not isinstance(answer, str) or not answer.strip():
        answer = build_fallback_response(settings)
-       suggested_questions = []
+    #    suggested_questions = []
        sources = []
 
 # Do not return retrieved sources for greetings or empty context

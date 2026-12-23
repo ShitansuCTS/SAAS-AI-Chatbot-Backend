@@ -11,6 +11,7 @@ WIDGET_SETTINGS = {
     "position": "left",
     "header_title": "Chat with Acme",
     "welcome_message": "Welcome!",
+    "starter_questions": ["What services do you offer?", "How can I contact your team?"],
     "input_placeholder": "Ask a question...",
     "show_disclaimer": False,
     "show_powered_by": True,

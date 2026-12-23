@@ -108,6 +108,7 @@
           <div class="welcome">
             <p class="welcome-label" id="welcomeLabel">Chat with us</p>
             <div class="message bot" id="welcomeMessage">Hello! How can I help you today?</div>
+            <div class="starter-questions" id="starterQuestions" role="group" aria-label="Starter questions" hidden></div>
           </div>
           <div id="messageList" style="display:flex;flex-direction:column;gap:12px"></div>
         </div>
@@ -254,6 +255,8 @@
           $("headerTitle").textContent = safeText(settings.header_title, "Chat with us");
           $("welcomeLabel").textContent = safeText(settings.agent_name, "Nova");
           $("welcomeMessage").textContent = safeText(settings.welcome_message, "Hello! How can I help you today?");
+          renderStarterQuestions(settings.starter_questions);
+          renderMessages();
           $("leadIntro").textContent = safeText(
             settings.welcome_message,
             "Share your details to start a conversation with our team."
@@ -286,8 +289,35 @@
         }
       }
 
+      function renderStarterQuestions(questions) {
+        const container = $("starterQuestions");
+        container.replaceChildren();
+
+        if (!Array.isArray(questions) || questions.length !== 2 ||
+          questions.some((question) => typeof question !== "string" || !question.trim())) {
+          container.hidden = true;
+          return;
+        }
+
+        questions.forEach((question) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "starter-question";
+          button.textContent = question.trim();
+          button.disabled = loading || !leadSubmitted;
+          button.addEventListener("click", () => {
+            if (loading || !leadSubmitted) return;
+            input.value = question.trim();
+            $("chatForm").requestSubmit();
+          });
+          container.appendChild(button);
+        });
+
+        container.hidden = false;
+      }
+
       function addMessage(content, role, extra = {}) {
-        const item = { content: String(content ?? ""), role, ...extra };
+        const item = { content: String(content ?? ""), role, timestamp: Date.now(), ...extra };
         messages.push(item);
         renderMessage(item);
         saveCurrentConversation();
@@ -296,13 +326,54 @@
 
       function renderMessage(item) {
         const wrapper = document.createElement("div");
-        wrapper.className = "message-wrapper";
+        const isUser = item.role === "user";
+        const isError = item.role === "error";
+        wrapper.className = "message-wrapper" + (isUser ? " user-message" : "");
+
+        if (!isError) {
+          const meta = document.createElement("div");
+          meta.className = "message-meta";
+
+          if (!isUser) {
+            const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            icon.setAttribute("class", "message-bot-icon");
+            icon.setAttribute("viewBox", "0 0 24 24");
+            icon.setAttribute("fill", "none");
+            icon.setAttribute("stroke", "currentColor");
+            icon.setAttribute("stroke-width", "1.8");
+            icon.setAttribute("stroke-linecap", "round");
+            icon.setAttribute("stroke-linejoin", "round");
+            icon.setAttribute("aria-hidden", "true");
+            const botHead = document.createElementNS(icon.namespaceURI, "path");
+            botHead.setAttribute("d", "M12 3v2m-4 0h8a4 4 0 0 1 4 4v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V9a4 4 0 0 1 4-4Z");
+            const botFace = document.createElementNS(icon.namespaceURI, "path");
+            botFace.setAttribute("d", "M9 11h.01M15 11h.01M9 15h6");
+            icon.append(botHead, botFace);
+            meta.appendChild(icon);
+          }
+
+          const sender = document.createElement("span");
+          sender.className = "message-sender";
+          sender.textContent = isUser ? "User" : safeText(settings.agent_name, "Nova");
+          meta.appendChild(sender);
+
+          const timestamp = Number(item.timestamp) || Date.now();
+          item.timestamp = timestamp;
+          const time = document.createElement("time");
+          time.className = "message-time";
+          time.dateTime = new Date(timestamp).toISOString();
+          time.textContent = new Date(timestamp).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit"
+          });
+          meta.appendChild(time);
+          wrapper.appendChild(meta);
+        }
 
         const bubble = document.createElement("div");
         bubble.className = "message " +
-          (item.role === "user" ? "user" : item.role === "error" ? "error" : "bot");
+          (isUser ? "user" : isError ? "error" : "bot");
         bubble.textContent = item.content;
-
         wrapper.appendChild(bubble);
 
         if (
@@ -353,7 +424,10 @@
           indicator = document.createElement("div");
           indicator.id = "typingIndicator";
           indicator.className = "typing";
-          indicator.textContent = "Thinking...";
+          indicator.setAttribute("role", "status");
+          indicator.setAttribute("aria-label", "Assistant is typing");
+          indicator.setAttribute("aria-live", "polite");
+          indicator.innerHTML = '<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>';
           messagesEl.appendChild(indicator);
         } else if (!value && indicator) {
           indicator.remove();
@@ -366,6 +440,9 @@
         input.disabled = disabled;
         sendButton.disabled = disabled;
         voiceButton.disabled = disabled;
+        $("starterQuestions").querySelectorAll("button").forEach((button) => {
+          button.disabled = disabled;
+        });
       }
 
       function saveCurrentConversation() {
