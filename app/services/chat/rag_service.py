@@ -6,6 +6,7 @@ from qdrant_client import models
 from app.vector_db.vector_store import get_vector_store # gets the langchain connection to qdrant vector database
 from app.services.chat.llm_services import (
     generate_answer,
+    generate_fallback_questions,
 )
 from app.memory.chat_memory import (
     get_chat_history,
@@ -31,18 +32,103 @@ def build_fallback_response(settings: dict) -> str:
         company_name,
     )
 
+    # Configured fallback text may contain Markdown from earlier settings.
+    import re
+    response = re.sub(r"(?m)^[ \t]*[-*][ \t]+", "", response).replace("**", "")
+
     contact_details = []
     support_email = settings.get("support_email")
     support_phone = settings.get("support_phone")
     if support_email:
-        contact_details.append(f"- **Email:** {support_email}")
+        contact_details.append(f"Email: {support_email}")
     if support_phone:
-        contact_details.append(f"- **Phone:** {support_phone}")
+        contact_details.append(f"Phone: {support_phone}")
 
     if contact_details:
         response += "\n\nYou can contact us:\n" + "\n".join(contact_details)
 
     return response
+
+
+def get_knowledge_overview() -> str:
+    """Read a small sample of indexed company material for fallback suggestions."""
+    from app.vector_db.vector_store import get_qdrant_client, COLLECTION_NAME
+
+    points, _ = get_qdrant_client().scroll(
+        collection_name=COLLECTION_NAME,
+        limit=12,
+        with_payload=True,
+        with_vectors=False,
+    )
+    return "\n\n".join(
+        str(point.payload.get("page_content", ""))[:1200]
+        for point in points
+        if point.payload and point.payload.get("page_content")
+    )
+
+
+def fallback_questions(question, context, history, company_name, suggestions):
+    """Keep two distinct suggestions even if the model returns too few."""
+    import logging
+    import re
+
+    def key(value):
+        return re.sub(r"\W+", " ", value.casefold()).strip()
+
+    excluded = {key(question)}
+    excluded.update(key(item["question"]) for item in history if item.get("question"))
+    result = []
+
+    def add(items):
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            item = item.strip()
+            normalized = key(item)
+            if item.endswith("?") and normalized and normalized not in excluded:
+                result.append(item)
+                excluded.add(normalized)
+            if len(result) == 3:
+                break
+
+    if context.strip():
+        add(suggestions)
+
+    if len(result) < 2:
+        try:
+            overview = get_knowledge_overview()
+            knowledge = "\n\n".join(part for part in (context, overview) if part.strip())
+            if knowledge:
+                add(generate_fallback_questions(
+                    question, knowledge, history, company_name=company_name
+                ))
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Could not generate fallback suggestions from the knowledge base",
+                exc_info=True,
+            )
+
+    if len(result) < 2:
+        # Use general company questions only when the knowledge base cannot supply enough.
+        add([
+            f"What does {company_name} do?",
+            f"What services does {company_name} offer?",
+            f"How can I contact {company_name}?",
+            f"Where can I learn more about {company_name}?",
+        ])
+    if len(result) < 2:
+        # Even if every general question appeared earlier, keep two options available.
+        for item in (
+            f"What does {company_name} do?",
+            f"How can I contact {company_name}?",
+            f"Where can I learn more about {company_name}?",
+        ):
+            if key(item) not in {key(value) for value in result}:
+                result.append(item)
+            if len(result) >= 2:
+                break
+    return result[:3]
+
 
 
 def ensure_text_index():
@@ -256,7 +342,9 @@ def generate_rag_answer(question: str, session_id: str):
     # 5. Use fallback if the LLM cannot answer
     if answer is None or not isinstance(answer, str) or not answer.strip():
        answer = build_fallback_response(settings)
-    #    suggested_questions = []
+       suggested_questions = fallback_questions(
+           question, context, history, company_name, suggested_questions
+       )
        sources = []
 
 # Do not return retrieved sources for greetings or empty context

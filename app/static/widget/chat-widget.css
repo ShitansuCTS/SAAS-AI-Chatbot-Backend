@@ -438,3 +438,9 @@ button:disabled { cursor: wait; opacity: .6; }
   background: var(--primary, #2563eb);
   color: #fff;
 }
+
+.message.bot a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

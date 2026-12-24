@@ -324,6 +324,51 @@
         scrollToBottom();
       }
 
+      function renderBotContent(bubble, content) {
+        const lines = String(content ?? "").split("\n");
+        const contactPattern = /^\s*(?:[-*]\s+)?(?:\*\*)?(Email|Phone):(?:\*\*)?\s*(.+)$/i;
+        if (!lines.some((line) => contactPattern.test(line))) {
+          bubble.textContent = content;
+          return;
+        }
+
+        lines.forEach((line, index) => {
+          if (index) bubble.appendChild(document.createTextNode("\n"));
+          const match = line.match(contactPattern);
+          if (!match) {
+            bubble.appendChild(document.createTextNode(line));
+            return;
+          }
+
+          const label = document.createElement("strong");
+          label.textContent = match[1] + ":";
+          bubble.append(label, document.createTextNode(" "));
+          const values = match[1].toLowerCase() === "phone"
+            ? match[2].split(/(\s*\/\s*)/)
+            : [match[2]];
+          values.forEach((value, part) => {
+            if (part % 2) {
+              bubble.appendChild(document.createTextNode(value));
+              return;
+            }
+            const text = value.trim();
+            const isEmail = match[1].toLowerCase() === "email";
+            const target = isEmail
+              ? (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) ? "mailto:" + text : "")
+              : (/[0-9]/.test(text) ? "tel:" + text.replace(/[^+0-9]/g, "") : "");
+            if (!target) {
+              bubble.appendChild(document.createTextNode(value));
+              return;
+            }
+            const link = document.createElement("a");
+            link.href = target;
+            link.textContent = text;
+            bubble.appendChild(link);
+          });
+        });
+      }
+
+
       function renderMessage(item) {
         const wrapper = document.createElement("div");
         const isUser = item.role === "user";
@@ -373,7 +418,8 @@
         const bubble = document.createElement("div");
         bubble.className = "message " +
           (isUser ? "user" : isError ? "error" : "bot");
-        bubble.textContent = item.content;
+        if (!isUser && !isError) renderBotContent(bubble, item.content);
+        else bubble.textContent = item.content;
         wrapper.appendChild(bubble);
 
         if (
